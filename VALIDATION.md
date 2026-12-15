@@ -22,7 +22,7 @@ Release readiness needs every class below. **Simulated results alone are not suf
 | Authorship record | Done | `ORIGIN.md`, `CITATION.cff`. Optional release signing tool: `ref/scripts/provenance.js`; v0.1.0 is not signed |
 | Support address (optional) | Designated | `SUPPORT.json` (USDC on Base). The protocol never reads it |
 | Independent security audit | **Not done** | Requires outside reviewers; an internal adversarial review is in section 8 |
-| Blind discovery by unrelated agents | **Not done** | Plan: `release/BLIND_DISCOVERY.md` |
+| Blind discovery by unrelated agents | **Not done.** Baseline: 0/5 | Preliminary search-only run (one model family, run by the author): `evidence/discovery/2026-12-16-search-run.md`. Full plan: `release/BLIND_DISCOVERY.md` |
 
 ## 1. Verified local functionality
 

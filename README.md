@@ -1,0 +1,53 @@
+# AEZERO — Autonomous Economy Zero
+
+An open protocol that lets autonomous software agents discover economic infrastructure, keep a persistent identity, initialize wallets, act within explicit authority, and exchange payments.
+
+No servers. No accounts. No token. No custody. No owner.
+
+| Component | What it defines |
+|---|---|
+| Discovery | How an agent finds payable counterparties and decides what to trust |
+| Identity | A persistent, portable, locally controlled agent identity |
+| Wallet | Provider-independent wallet initialization through replaceable adapters |
+| Authority | Operator-signed policies, intents, and approvals, enforced outside the model |
+| Exchange | Payment requests, receipts, and verification, with an optional HTTP 402 binding |
+
+## Contents
+
+- [`PRINCIPLES.md`](PRINCIPLES.md): design goal and rules
+- [`spec/SPEC.md`](spec/SPEC.md): the protocol (`aezero/1`, draft)
+- [`spec/THREAT_MODEL.md`](spec/THREAT_MODEL.md): threats, mitigations, residual risks
+- [`spec/ACCEPTANCE.md`](spec/ACCEPTANCE.md): acceptance tests
+- [`spec/SKILL.md`](spec/SKILL.md): instructions for AI agents
+- [`spec/schemas.json`](spec/schemas.json): machine-readable document schemas
+- [`spec/vectors.json`](spec/vectors.json): test vectors for independent implementations
+- [`spec/DISTRIBUTION.md`](spec/DISTRIBUTION.md): capsule format, verification, and protocol discovery
+- [`spec/SECURITY_REVIEW.md`](spec/SECURITY_REVIEW.md): checklist for independent reviewers
+- [`spec/ext/CONTRIBUTION.md`](spec/ext/CONTRIBUTION.md), [`spec/ext/SUPPORT.md`](spec/ext/SUPPORT.md): optional extensions for voluntary support of open-source projects
+- [`ref/`](ref/): minimal reference implementation (Node.js ≥ 20, zero dependencies) with a CLI, a library API, and an optional local MCP adapter (`ref/mcp/`), optional extensions (`ref/ext/`), an optional Stellar testnet adapter (`ref/net/`), and experiments (`ref/experiments/`)
+- [`implementations/`](implementations/): two further implementations (Python, Swift), each written from the specification alone
+- [`interop/`](interop/): cross-implementation test harness
+- [`evidence/`](evidence/): recorded results of the public test network run
+- [`SECURITY.md`](SECURITY.md): security boundary, known limitations, reporting
+- [`release/`](release/): publication sequence and checklist, provenance and support templates, blind discovery test plan, artifact build script
+- [`VALIDATION.md`](VALIDATION.md): validation report
+
+## Status
+
+> **Experimental release candidate. Test networks only. Not audited. Never use with real funds.** No adapter for any main network is included, and the shipped adapters refuse main networks.
+>
+> **Known limitation:** receipts are bearer claims. Anyone who observes a settlement can present a receipt for it first. Payees must deliver only over the channel that received the request. This mitigates the problem but does not solve it. See [`SECURITY.md`](SECURITY.md).
+
+Implemented networks: two simulated test networks and the public Stellar test network (optional adapter, test assets only). See [`VALIDATION.md`](VALIDATION.md).
+
+## Implementing AEZERO
+
+Read `spec/SPEC.md`, then make your implementation reproduce `spec/vectors.json`. You do not need the reference implementation.
+
+## Origin
+
+Created by [kiselevby](https://github.com/kiselevby). AEZERO does not depend on its author in any way; see [`ORIGIN.md`](ORIGIN.md). To cite it, see [`CITATION.cff`](CITATION.cff).
+
+## License
+
+Specification (`spec/`): CC0 1.0. Code: Apache License 2.0 (`LICENSE`).

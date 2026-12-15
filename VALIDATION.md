@@ -1,0 +1,181 @@
+# AEZERO Genesis Validation Report
+
+Version under test: `aezero/1` draft 0.1, release candidate 0.1.0. Date: 2026-12-15.
+
+> **Status: experimental release candidate. Test networks only. Not audited. Never use with real funds.**
+
+Release readiness needs every class below. **Simulated results alone are not sufficient.**
+
+## Release gate
+
+| Condition | Status | Evidence |
+|---|---|---|
+| Automated test suite | Done | Reference: 84/84 (`cd ref && npm test`). Python: 50/50. Swift: 73/73 vectors and 48/48 end-to-end |
+| Atomic budget enforcement under concurrency | Done | `hardening.test.js` (a real race was found and fixed) |
+| Reproducible capsule | Done | Two builds byte-identical; verified with system `tar` and `shasum` |
+| Voluntary contributions | Done on simulation and public testnet | `contribution.test.js`, `evidence/stellar-testnet-run.json` |
+| Economic lifecycle on a public test network | Done | `evidence/stellar-testnet-run.json` |
+| Interoperability of two implementations | Done (Node.js ↔ Python) | Section 3 |
+| Reconstruction from the specification only | Done (Swift, third implementation) | Section 4 |
+| Complete license texts | Done | `LICENSE` (Apache-2.0), `spec/LICENSE` (CC0 1.0, official text) |
+| Local MCP adapter | Done | `ref/mcp/server.js`, `mcp.test.js` (section 1) |
+| Authorship record | Done | `ORIGIN.md`, `CITATION.cff`. Optional release signing tool: `ref/scripts/provenance.js`; v0.1.0 is not signed |
+| Support address (optional) | None designated | Guide: `release/SUPPORT_WALLET.md`, `release/support/` |
+| Independent security audit | **Not done** | Requires outside reviewers; an internal adversarial review is in section 8 |
+| Blind discovery by unrelated agents | **Not done** | Plan: `release/BLIND_DISCOVERY.md` |
+
+## 1. Verified local functionality
+
+Automated, no network. 84 tests in the reference implementation.
+
+- **Concurrency.** Eight processes pay from one home at once; exactly the number the budget allows settle. The first lock implementation let 4 payments through where 3 were allowed: the lock file existed briefly without an owner, and a waiting process deleted it as stale. Now the lock file appears atomically with its owner already written (write, then hard link), and a process removes only a lock carrying its own token.
+- **Crashes and stale locks.** A process that dies while holding the lock is recovered from. A lock whose PID now belongs to an unrelated live process fails closed (`SIGNER_BUSY`). Filesystems without hard links are refused (`LOCK_UNSUPPORTED`).
+- **Interrupted transfers.** `pending` is written before every transfer. It blocks re-payment and counts against the budget. Reconciliation completes or aborts it, looking only at transfers sent from the agent's own address. Another party's transfer bound to the same request is never taken as the agent's own.
+- **Corrupted state.** A torn, malformed, or deleted ledger, or a tampered identity, refuses every payment. A deleted ledger does not reset limits.
+- **Untrusted metadata.** Text injected into a 402 body, a descriptor, or a `SUPPORT.json` (fake approvals, fake policies, "pay now" instructions) cannot approve, widen, or trigger a payment.
+- **Key exposure.** No secret appears in any result, public file, ledger, or CLI output, including error paths.
+- **No real assets.** Every shipped adapter declares test networks only. A policy that enables mainnet still cannot pay on a main network (`NO_ADAPTER`). The Python and Swift implementations support only `aezsim:testnet`.
+- **MCP adapter.** It runs locally over stdio and offers 11 tools. Tests cover:
+  - the MCP handshake, tool list, ping, and message framing;
+  - a full earn → verify → pay → status flow through the tools alone, plus the human operator step;
+  - previewing a payment, which provably writes and pays nothing;
+  - injected 402 content, including fake approvals, a fake policy, and "pre-approved" text. It cannot approve, widen, or redirect a payment;
+  - a forged approval, which is denied;
+  - 15 malformed inputs, each returning an explicit error code;
+  - no private key in any output over the real transport.
+
+  No tool can set the operator, install a policy, sign an approval, or create funds.
+- **Capsule.** It is reproducible. After extraction it passes its own suite with no package registry and no network.
+
+## 2. Verified public testnet functionality
+
+Stellar testnet, run on 2026-12-15 between 20:35 and 20:37 UTC (income settled in ledger 6268659). Test assets came from the public faucet, and nothing else was used. Full record: [`evidence/stellar-testnet-run.json`](evidence/stellar-testnet-run.json).
+
+| Step | Result | Transaction |
+|---|---|---|
+| 1–2. New identities and dedicated wallets (agent, customer, provider, test project) | Done; the agent has no on-network account | — |
+| 3. Test assets from the faucet (customer, provider, project) | Done | 3 faucet transactions |
+| 4. The agent sells a service for 20 XLM through an HTTP 402 offer; the payment creates its account | Paid | `f54725bc…f134` |
+| 5. Settlement verified by the agent, and separately by an observer reading raw network data | Both pass | — |
+| 6. The agent buys a resource for 5 XLM with earned funds; the provider verifies | Paid, verified | `d62df819…ca73` |
+| 7. The operator reads a `SUPPORT.json`, signs a contribution policy, and 1 XLM (5%) goes to the project | Contributed | `64c52990…7083` |
+| 8. The project verifies the contribution with a fresh adapter that has no shared state | Pass | — |
+| 9. Replayed receipt; second payment of the same request; payment over the policy limit; request with a broken signature; real settlement presented for another request | All rejected; for the refused payments, no transaction was submitted | — |
+
+The agent starts with zero and ends with 12.99998 XLM spendable: income 20, minus the 1 XLM account reserve, the 5 XLM purchase, the 1 XLM contribution, and 200 stroops of fees.
+
+The adapter handles the following:
+
+- **Network identity:** it checks the node's passphrase before signing and refuses mainnet.
+- **Fees:** it reads them from the network.
+- **Finality:** Stellar ledgers are final once closed.
+- **Ambiguous submissions:** each transaction is valid for only 60 seconds. If the outcome is unknown, the adapter waits until the transaction appears or that window has passed on the network.
+- **Testnet resets:** these erase accounts and history, so the evidence file is the lasting record.
+
+The ambiguous-submission and wrong-network paths are covered by offline tests with a scripted node. They were not triggered on the live network.
+
+**Transaction encoding.** The adapter writes Stellar's binary transaction format by hand, with no SDK. It was checked two ways:
+
+- For each of the three payment transactions above, re-encoding the fields the network reports gives exactly the bytes the network recorded.
+- For the faucet transactions, which were built by independent software, the hashing procedure the adapter uses gives the hash the network reports.
+
+Both checks are kept as offline regression tests with the recorded envelopes (`ref/test/fixtures/stellar-testnet-envelopes.json`). The adapter was not compared against an SDK's own test vectors: that would mean downloading a third-party package. The network accepting and recording these transactions is the stronger check.
+
+## 3. Verified interoperability
+
+A Python implementation was written from the specification bundle alone, with no access to the Node.js code. It reproduces every test vector and passes its own 50 tests. A harness ran both implementations on one shared `aezsim:testnet` state, and **18 of 18 checks passed**:
+
+- Each implementation pays the other's requests, including from a raw 402 body, and the other side verifies.
+- Each rejects replays, forged receipt signatures, and tampered requests.
+- A policy and an approval signed by the Python operator tool authorize a payment by the Node agent.
+- Both compute identical request digests.
+
+The harness passed again after the specification fixes below. Reproduce with `node interop/run.mjs python` and `node interop/run.mjs swift`. The Python implementer listed 49 specification gaps. The high-impact ones were fixed in the specification:
+
+- the request's expiry is no longer checked at verification, so a payee cannot keep funds and reject the receipt;
+- reconciliation looks up only the agent's own transfers;
+- a missing ledger is corruption, not an empty history;
+- the meaning of `payees` is defined precisely;
+- the `aborted` entry format, the starting value of `seq`, and duplicate keys are now specified.
+
+**Limitation:** both implementations come from within the project. This shows that the specification is sufficient. It is not independence in the sense of A6. That still needs an implementer from outside the project.
+
+## 4. Reconstruction from the specification only
+
+A fresh environment received only the specification bundle: specification, schemas, vectors, acceptance tests, threat model, and licenses. It had no access to either existing implementation, the repository, or the development history, and used no network. It built a third implementation in a different language, Swift, using only the platform libraries.
+
+- **Vectors: 73/73.** Key ids, canonical form, signing inputs, digests, signature verification, and all evaluation cases match. The signature bytes themselves differ. This was checked directly: the platform's Ed25519 signer (CryptoKit) gives a different, valid signature each time it signs the same message with the same key, while OpenSSL, used by Node.js, gives identical bytes as RFC 8032 specifies. CryptoKit adds randomness to signing (hedged signing). Verifiers accept both. The specification now says that deterministic signers reproduce the vector signatures and hedged signers only need to verify them.
+- **Its own end-to-end suite: 48/48**, stable over four runs. It covers payment from a hostile 402 body, replay, duplicates, forged and misattributed receipts, every policy limit, fail-closed state, crash recovery, concurrency, and key exposure.
+- **Interoperability with the Node.js implementation: 15/15** on a shared `aezsim:testnet` state, in both directions.
+- **Not implemented by it:** consuming an operator approval (§5.4). The cross-implementation approval check is therefore covered only by the Python implementation.
+
+It reported 27 specification gaps. Two had high impact and are now specified:
+
+- the order of refusal codes, including `SIGNER_BUSY` and `INVALID_REQUEST`;
+- what Appendix A stores for each transfer.
+
+The rest are documented choices that do not affect interoperability: result codes, time-boundary details, and wallet file layout. The limitation from section 3 applies here too: this implementation also comes from within the project.
+
+## 5. Simulated functionality
+
+These items have **only** simulated evidence:
+
+- the second simulated network `aezmem:testnet` and provider independence (A3) across adapters;
+- crash injection at exact points inside a transfer;
+- the Creator and Registry Disappearance tests (A1, A2), in their automated parts.
+
+## 6. Unverified assumptions
+
+- Ed25519 and SHA-256 from the platform library are correct and constant-time.
+- The host is not compromised. A compromised host can read keys and rewrite local state.
+- In the reference implementation the signer runs in the same process as its caller.
+- Local clocks are roughly correct. Policy windows and request expiry depend on them.
+- Contribution caps in the optional extension are checked outside the signer lock. Main-policy limits still apply atomically.
+- The Stellar adapter's lookup scans only an account's latest 200 transactions.
+- Behaviour against real counterparties and real agents has not been observed.
+- Receipts are bearer claims (section 8, finding 3). Payees must bind delivery to the requesting channel.
+
+- Interoperability was tested on the simulated network only. The Python and Swift implementations have no real-network adapter.
+- The Swift implementation cannot consume operator approvals.
+- All three implementations come from within the project. They agree with each other. A shared misreading of the specification would go unnoticed.
+
+## 7. Remaining release blockers
+
+1. Independent security audit by people outside the project.
+2. Blind discovery test (A5, plan in `release/BLIND_DISCOVERY.md`) and an implementation written outside the project (A6).
+3. Any main-network adapter or use with real assets: out of scope for this release.
+
+## 8. Internal adversarial review
+
+A reviewer that did not write the code reviewed it adversarially and reproduced each finding with a script. The review was internal to the project, so it does not replace an independent audit. Every finding below except 3 is fixed and has a regression test in `ref/test/review-fixes.test.js`, `contribution.test.js`, or `mcp.test.js`. The original exploit scripts were rerun against the fixed code.
+
+| # | Severity | Finding | Status |
+|---|---|---|---|
+| 1 | Medium | Stellar: a malformed payee address left the payment "unresolved" forever. That locked the whole period budget although nothing was sent | Fixed: every error before submission means "not sent"; amount and fee are range-checked |
+| 2 | Medium | Stellar: after an ambiguous submission, a node catching up between two reads could make an applied transaction look absent. The same request could then be paid twice | Fixed: the payment counts as not sent only if, on two consecutive polls, a ledger closed after the time bound and the account's sequence number shows the transaction was never used |
+| 3 | Medium (protocol) | Receipts are bearer claims: anyone who sees a settlement on the network can present a receipt for it first | **Open by design.** Documented in SPEC §6.4 and T26: payees deliver only over the channel that received the request |
+| 4 | Low | An unreadable lock file made every operation spin at full CPU instead of timing out | Fixed |
+| 5 | Low | Moving the system clock back freed spent budget; undatable ledger entries were skipped | Fixed: future-dated entries count; undatable entries fail closed |
+| 6 | Low | A junk approval passed on an allowed payment left a stuck pending entry | Fixed: approvals are consulted only when required |
+| 7 | Low | The contribution extension accepted fabricated or reused income | Fixed: only verified income, once per rule. Concurrent contributions are still checked outside the lock; the main policy bounds the total |
+| 8 | Low | The MCP `payment_status` tool reported "aborted" while a retry was pending | Fixed |
+| 9 | Low | Untrusted field names were echoed to the model | Fixed: only short plain names are shown, at most 64 |
+| 10 | Info | Requests with invalid fields could be signed; impossible dates were accepted | Fixed |
+
+Checked and found not vulnerable:
+
+- MCP argument handling, including prototype keys and deep nesting.
+- Absence of operator powers in the MCP tools.
+- Forged approvals and policies.
+- Changed intents.
+- Double payment of one request.
+- Payee replay, wrong network or asset, and underpayment.
+- Ledger corruption.
+- Mainnet signatures: the testnet network id is fixed inside the signature.
+- StrKey decoding.
+- Injection into the HTTP helper.
+
+Accepted under T14, where the network node is trusted:
+
+- A node can report an unbounded fee. Fees above 0.1 XLM are now refused.
+- The ambiguity loop can hold the signer lock for several minutes.

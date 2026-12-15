@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use AEZERO in research, please cite it as below."
+title: "AEZERO: an open, serverless economic protocol for AI agents"
+version: "0.1.0"
+license: ["Apache-2.0", "CC0-1.0"]
+type: software
+authors:
+  - alias: "kiselevby"
+    website: "https://github.com/kiselevby"
+repository-code: "https://github.com/kiselevby/aezero"
+keywords:
+  - AI agents
+  - payments
+  - protocol
+  - Ed25519

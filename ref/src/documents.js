@@ -1,0 +1,192 @@
+/**
+ * Document schemas, sanitizing, and validation (SPEC §1.1, §2.3).
+ *
+ * `parse()` is the only way untrusted JSON enters the implementation: it keeps
+ * spec-defined fields, reports every other field as ignored, and validates formats.
+ * Signatures and digests are always computed over the original (raw) document,
+ * because signatures cover unknown fields too.
+ */
+import { ProtocolError } from './errors.js';
+
+const re = (pattern) => (v) => typeof v === 'string' && pattern.test(v);
+const listOf = (check, max = 256) => (v) => Array.isArray(v) && v.length <= max && v.every(check);
+
+export const is = {
+  text: (v) => typeof v === 'string' && v.length > 0 && v.length <= 2048,
+  id: re(/^[A-Za-z0-9_-]{22,128}$/),
+  key: re(/^aez:ed25519:[A-Za-z0-9_-]{43}$/),
+  network: re(/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/),
+  asset: (v) => v === 'native' || re(/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}\/[-a-z0-9]{3,8}:[-.%a-zA-Z0-9]{1,128}$/)(v),
+  amount: re(/^(0|[1-9][0-9]{0,77})$/),
+  time: (v) => re(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/)(v) && !Number.isNaN(Date.parse(v))
+    && new Date(Date.parse(v)).toISOString().slice(0, 19) === v.slice(0, 19), // rejects impossible dates such as 02-31
+  digest: re(/^sha256:[0-9a-f]{64}$/),
+  address: re(/^[A-Za-z0-9:._-]{1,128}$/),
+  uint: (v) => Number.isSafeInteger(v) && v >= 0,
+  bool: (v) => typeof v === 'boolean',
+  nullableKey: (v) => v === null || is.key(v),
+};
+
+const req = (check) => ({ check, required: true });
+const opt = (check) => ({ check, required: false });
+const obj = (schema, required = true) => ({ schema, required });
+const arr = (schema) => ({ items: schema, required: true });
+
+const SIG = obj({ alg: req((v) => v === 'ed25519'), key: req(is.key), value: req(is.text) });
+const OPT_SIG = { ...SIG, required: false };
+const HEADER = { type: req(is.text), v: req((v) => v === 1) };
+
+export const SCHEMAS = {
+  'aezero/descriptor': {
+    ...HEADER,
+    protocol: req((v) => v === 'aezero/1'),
+    accepts: arr({ network: req(is.network), asset: req(is.asset), payTo: req(is.address) }),
+    identity: opt(is.key),
+    specDigest: opt(is.digest),
+    sig: OPT_SIG,
+  },
+  'aezero/identity': {
+    ...HEADER,
+    id: req(is.key),
+    seq: req(is.uint),
+    created: req(is.time),
+    operator: req(is.nullableKey),
+    wallets: arr({ network: req(is.network), address: req(is.address), adapter: req(is.text) }),
+    sig: SIG,
+  },
+  'aezero/policy': {
+    ...HEADER,
+    agent: req(is.key),
+    issued: req(is.time),
+    expires: req(is.time),
+    mainnet: req(is.bool),
+    networks: req(listOf(is.network)),
+    limits: arr({
+      network: req(is.network),
+      asset: req(is.asset),
+      maxPerPayment: req(is.amount),
+      maxPerPeriod: req(is.amount),
+      periodSeconds: req((v) => is.uint(v) && v > 0),
+      approvalAbove: opt(is.amount),
+    }),
+    payees: req(listOf((v) => v === '*' || is.address(v))),
+    sig: SIG,
+  },
+  'aezero/intent': {
+    ...HEADER,
+    id: req(is.id),
+    agent: req(is.key),
+    request: req(is.digest),
+    network: req(is.network),
+    asset: req(is.asset),
+    amount: req(is.amount),
+    payTo: req(is.address),
+    created: req(is.time),
+    sig: SIG,
+  },
+  'aezero/approval': {
+    ...HEADER,
+    intent: req(is.digest),
+    expires: req(is.time),
+    sig: SIG,
+  },
+  'aezero/request': {
+    ...HEADER,
+    id: req(is.id),
+    network: req(is.network),
+    asset: req(is.asset),
+    amount: req(is.amount),
+    payTo: req(is.address),
+    expires: req(is.time),
+    memo: opt(is.text),
+    payee: opt(is.key),
+    sig: OPT_SIG,
+  },
+  'aezero/receipt': {
+    ...HEADER,
+    request: req(is.digest),
+    payer: req(is.key),
+    settlement: obj({ network: req(is.network), tx: req(is.address) }),
+    created: req(is.time),
+    sig: SIG,
+  },
+  'aezero/trust': {
+    ...HEADER,
+    artifacts: arr({ digest: req(is.digest), kind: req(is.text), note: opt(is.text) }),
+  },
+};
+
+function isPlainObject(v) {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function sanitizeObject(schema, raw, path, ignored, errors) {
+  const out = {};
+  for (const key of Object.keys(raw)) {
+    if (Object.hasOwn(schema, key)) continue;
+    // Field names are untrusted text: report only short, plain names, and at most 64 of them.
+    if (ignored.length < 64) ignored.push(`${path}.${/^[A-Za-z0-9_-]{1,64}$/.test(key) ? key : '<unprintable>'}`);
+  }
+  for (const [key, field] of Object.entries(schema)) {
+    const p = `${path}.${key}`;
+    if (!Object.hasOwn(raw, key)) {
+      if (field.required) errors.push(`${p} missing`);
+      continue;
+    }
+    const value = raw[key];
+    if (field.schema) {
+      if (!isPlainObject(value)) { errors.push(`${p} must be an object`); continue; }
+      out[key] = sanitizeObject(field.schema, value, p, ignored, errors);
+    } else if (field.items) {
+      if (!Array.isArray(value) || value.length > 256) { errors.push(`${p} must be an array`); continue; }
+      out[key] = value.map((item, i) => {
+        if (!isPlainObject(item)) { errors.push(`${p}[${i}] must be an object`); return {}; }
+        return sanitizeObject(field.items, item, `${p}[${i}]`, ignored, errors);
+      });
+    } else {
+      if (!field.check(value)) { errors.push(`${p} invalid`); continue; }
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
+/**
+ * Parses an untrusted document of the expected `type`.
+ * Returns `{ doc, raw, ignored }`: `doc` holds only spec-defined, validated fields;
+ * `raw` is the original object (use it for signatures and digests); `ignored`
+ * lists the paths of every dropped field. Throws ProtocolError('INVALID_DOCUMENT').
+ */
+export function parse(type, input) {
+  let raw = input;
+  if (typeof raw === 'string') {
+    try { raw = JSON.parse(raw); } catch { throw new ProtocolError('INVALID_DOCUMENT', 'not JSON'); }
+  }
+  const schema = SCHEMAS[type];
+  if (!schema) throw new ProtocolError('UNKNOWN_TYPE', type);
+  if (!isPlainObject(raw)) throw new ProtocolError('INVALID_DOCUMENT', 'not an object');
+  if (raw.type !== type) throw new ProtocolError('INVALID_DOCUMENT', `expected type ${type}`);
+  if (raw.v !== 1) throw new ProtocolError('UNSUPPORTED_VERSION', String(raw.v));
+  const ignored = [];
+  const errors = [];
+  const doc = sanitizeObject(schema, raw, '$', ignored, errors);
+  if (errors.length) throw new ProtocolError('INVALID_DOCUMENT', errors.join('; '));
+  return { doc, raw, ignored };
+}
+
+/** Arbitrary-precision amount (SPEC §1.5). */
+export function amount(value) {
+  if (!is.amount(value)) throw new ProtocolError('INVALID_AMOUNT', String(value));
+  return BigInt(value);
+}
+
+/** Milliseconds since epoch for an RFC 3339 UTC time. */
+export function timeMs(value) {
+  if (!is.time(value)) throw new ProtocolError('INVALID_TIME', String(value));
+  return Date.parse(value);
+}
+
+/** RFC 3339 UTC time without fractional seconds. */
+export function isoTime(date) {
+  return new Date(date).toISOString().replace(/\.\d{3}Z$/, 'Z');
+}

@@ -1,0 +1,9 @@
+{
+  "type": "aezero-ext/support",
+  "v": 1,
+  "project": "AEZERO",
+  "statement": "Voluntary. Using AEZERO never requires payment. Contributions go to the project author. Public addresses are not anonymous.",
+  "targets": [
+    { "network": "<CAIP2_NETWORK>", "asset": "native", "payTo": "<PUBLIC_ADDRESS>", "suggestedBasisPoints": 50 }
+  ]
+}

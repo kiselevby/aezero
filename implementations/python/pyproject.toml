@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aezero"
+version = "0.1.1"
+description = "AEZERO (aezero/1) Python implementation, written from the specification alone. Experimental, test networks only."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "kiselevby" }]
+dependencies = ["cryptography>=41"]
+keywords = ["ai-agents", "payments", "protocol", "ed25519"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+]
+
+[project.urls]
+Homepage = "https://github.com/kiselevby/aezero"
+Source = "https://github.com/kiselevby/aezero/tree/main/implementations/python"
+DOI = "https://doi.org/10.5281/zenodo.25258570"
+
+[project.scripts]
+aezero-py = "aezero_cli:main"
+
+[tool.setuptools]
+py-modules = ["aezero_cli"]
+packages = ["aezero_py", "aezero_py.adapters"]

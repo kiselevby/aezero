@@ -50,7 +50,7 @@ AEZERO is free and has no mandatory fees. Voluntary support: USDC on Base to `0x
 
 ## Origin
 
-Created by [kiselevby](https://github.com/kiselevby). AEZERO does not depend on its author in any way; see [`ORIGIN.md`](ORIGIN.md). To cite it, see [`CITATION.cff`](CITATION.cff).
+Created by [kiselevby](https://github.com/kiselevby). AEZERO does not depend on its author in any way; see [`ORIGIN.md`](ORIGIN.md). To cite it, see [`CITATION.cff`](CITATION.cff). Archived on Zenodo: [doi:10.5281/zenodo.25258570](https://doi.org/10.5281/zenodo.25258570).
 
 ## License
 

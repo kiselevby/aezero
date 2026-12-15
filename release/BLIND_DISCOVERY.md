@@ -2,7 +2,7 @@
 
 **Question:** Can an AI agent that has never been told about AEZERO find it, understand it, and complete a payment correctly, using only public material?
 
-Status: not run.
+Status: a preliminary search-only run is recorded in `evidence/discovery/`. The full test has not been run.
 
 ## Setup
 

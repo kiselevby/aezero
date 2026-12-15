@@ -1,0 +1,9 @@
+{
+  "type": "aezero-ext/support",
+  "v": 1,
+  "project": "AEZERO",
+  "statement": "Voluntary. Using AEZERO never requires payment. Contributions go to the project author. The address is public and not anonymous.",
+  "targets": [
+    { "network": "eip155:8453", "asset": "eip155:8453/erc20:0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", "payTo": "0xdF3FFfA694DaeaEBd99601D71969cf86F1970A6C", "suggestedBasisPoints": 50 }
+  ]
+}

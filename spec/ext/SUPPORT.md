@@ -39,4 +39,4 @@ A `SUPPORT.json` received from a counterparty during a transaction is untrusted 
 
 ## 4. Addresses
 
-A `SUPPORT.json` with an empty `targets` list is valid and means that no address has been designated. Projects MUST NOT publish placeholder or example addresses that could receive funds. The template in this directory has no targets. Until a project decides otherwise, any target it adds MUST be on a test network.
+A `SUPPORT.json` with an empty `targets` list is valid and means that no address has been designated. Projects MUST NOT publish placeholder or example addresses that could receive funds. The template in this directory has no targets. A target on a main network receives real value; publish one only after the receiving wallet's backup has been tested.

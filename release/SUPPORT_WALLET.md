@@ -1,6 +1,6 @@
 # Dedicated Contribution Wallet: Offline Creation and Backup
 
-Status: **instructions only. No wallet has been created and no address has been published.** Creating the wallet and publishing its address are separate steps.
+Status: the project's support address is in `SUPPORT.json`. These instructions describe offline creation of a Stellar key for any project that wants one.
 
 The wallet receives voluntary contributions listed in an optional `SUPPORT.json`. It never appears in the protocol core and gives its holder no power over the protocol.
 

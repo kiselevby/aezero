@@ -44,6 +44,10 @@ Implemented networks: two simulated test networks and the public Stellar test ne
 
 Read `spec/SPEC.md`, then make your implementation reproduce `spec/vectors.json`. You do not need the reference implementation.
 
+## Support
+
+AEZERO is free and has no mandatory fees. Voluntary support: USDC on Base to `0xdF3FFfA694DaeaEBd99601D71969cf86F1970A6C` (also in [`SUPPORT.json`](SUPPORT.json)). The address is public; the protocol never reads it and it carries no authority.
+
 ## Origin
 
 Created by [kiselevby](https://github.com/kiselevby). AEZERO does not depend on its author in any way; see [`ORIGIN.md`](ORIGIN.md). To cite it, see [`CITATION.cff`](CITATION.cff).

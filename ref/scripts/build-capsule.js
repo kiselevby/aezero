@@ -16,7 +16,7 @@ const ROOT = path.resolve(new URL('../..', import.meta.url).pathname);
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'ref/package.json'), 'utf8')).version;
 const NAME = `aezero-capsule-${VERSION}`;
 const MTIME = Number(process.env.SOURCE_DATE_EPOCH ?? 1797292800); // 2026-12-15T00:00:00Z, the release candidate date
-const INCLUDE = ['README.md', 'PRINCIPLES.md', 'LICENSE', 'spec', 'ref/package.json', 'ref/README.md', 'ref/src', 'ref/ext', 'ref/mcp', 'ref/net', 'ref/experiments', 'ref/test', 'ref/scripts', 'evidence', 'VALIDATION.md', 'SECURITY.md', 'ORIGIN.md', 'CITATION.cff'];
+const INCLUDE = ['README.md', 'PRINCIPLES.md', 'LICENSE', 'spec', 'ref/package.json', 'ref/README.md', 'ref/src', 'ref/ext', 'ref/mcp', 'ref/net', 'ref/experiments', 'ref/test', 'ref/scripts', 'evidence', 'VALIDATION.md', 'SECURITY.md', 'ORIGIN.md', 'CITATION.cff', 'SUPPORT.json'];
 const EXECUTABLE = new Set(['ref/src/cli.js', 'ref/mcp/server.js']);
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');

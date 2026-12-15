@@ -20,7 +20,7 @@ Release readiness needs every class below. **Simulated results alone are not suf
 | Complete license texts | Done | `LICENSE` (Apache-2.0), `spec/LICENSE` (CC0 1.0, official text) |
 | Local MCP adapter | Done | `ref/mcp/server.js`, `mcp.test.js` (section 1) |
 | Authorship record | Done | `ORIGIN.md`, `CITATION.cff`. Optional release signing tool: `ref/scripts/provenance.js`; v0.1.0 is not signed |
-| Support address (optional) | None designated | Guide: `release/SUPPORT_WALLET.md`, `release/support/` |
+| Support address (optional) | Designated | `SUPPORT.json` (USDC on Base). The protocol never reads it |
 | Independent security audit | **Not done** | Requires outside reviewers; an internal adversarial review is in section 8 |
 | Blind discovery by unrelated agents | **Not done** | Plan: `release/BLIND_DISCOVERY.md` |
 

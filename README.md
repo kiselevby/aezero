@@ -12,6 +12,41 @@ No servers. No accounts. No token. No custody. No owner.
 | Authority | Operator-signed policies, intents, and approvals, enforced outside the model |
 | Exchange | Payment requests, receipts, and verification, with an optional HTTP 402 binding |
 
+## Use it to
+
+- **Give an agent its own wallet.** The agent creates a test-network wallet locally; no account, API key or custody provider.
+- **Receive and verify payments.** The agent issues a payment request (optionally as an HTTP 402 response) and verifies the receipt against the network.
+- **Keep a persistent economic identity.** An Ed25519 identity that stays the same across sessions and is controlled locally.
+- **Let an operator limit spending.** Operator-signed policies (per-payment and per-period limits, payee allowlists, approval thresholds) are enforced outside the model.
+
+## Quick start
+
+```sh
+npx aezero mcp          # local MCP server (stdio)
+npx aezero --help       # CLI
+pip install aezero      # Python implementation (CLI: aezero-py)
+```
+
+MCP client configuration:
+
+```json
+{"mcpServers": {"aezero": {"command": "npx", "args": ["-y", "aezero", "mcp"]}}}
+```
+
+Tools: `identity_init`, `identity_get`, `wallet_create`, `wallet_balance`, `authority_check`, `payment_prepare`, `payment_pay`, `payment_status`, `payment_request`, `payment_verify`, `support_discover`. Listed in the MCP Registry as `io.github.kiselevby/aezero`.
+
+## How it differs from related approaches
+
+| Approach | What it covers | What it needs |
+|---|---|---|
+| AEZERO | Identity, wallet, operator policy and payments as one local protocol | Nothing hosted; test networks only today; not audited |
+| x402 | Pay-per-request over HTTP 402 with stablecoins; widely adopted | A facilitator for verification and settlement; identity and spending policy out of scope |
+| L402 (Lightning) | Pay-per-request over HTTP 402 with Lightning | Your own Lightning node and channel liquidity |
+| `did:key` and other DIDs | A self-certifying identifier | No wallet, payment or policy layer |
+| Hosted agent wallets | Wallets with provider-side spending controls | An account with the provider, which holds or gates the keys |
+
+AEZERO's HTTP 402 binding is compatible with the x402 `extensions` object; it is not an x402 implementation.
+
 ## Contents
 
 - [`PRINCIPLES.md`](PRINCIPLES.md): design goal and rules

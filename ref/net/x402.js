@@ -14,6 +14,7 @@
 import { digest, randomId } from '../src/crypto.js';
 import { isoTime } from '../src/documents.js';
 import { httpSync } from './http-sync.js';
+import { checksumAddress } from './evm.js';
 
 export const X402_VERSION = 2;
 
@@ -32,6 +33,8 @@ export function decodeHeader(value) {
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new TypeError('invalid x402 header');
   return parsed;
 }
+
+const checksum = (a) => { try { return checksumAddress(a); } catch { return null; } };
 
 const erc20Of = (asset) => {
   const m = /^eip155:\d+\/erc20:(0x[0-9a-fA-F]{40})$/.exec(asset);
@@ -84,10 +87,13 @@ export function payRequirement({ signer, paymentRequired: pr, now = signer.now()
     // Any other x402 server: describe its requirement as an unsigned request, so that the
     // same policy, limits, and ledger apply.
     const seconds = Math.min(Math.max(Number(requirement.maxTimeoutSeconds) || 60, 10), 3600);
+    const token = checksum(requirement.asset);
+    const payTo = checksum(requirement.payTo);
+    if (!token || !payTo || !/^[1-9][0-9]{0,30}$/.test(String(requirement.amount))) return { status: 'refused', reasons: ['INVALID_REQUIREMENT'] };
     request = {
       type: 'aezero/request', v: 1, id: randomId(), network: requirement.network,
-      asset: `${requirement.network}/erc20:${requirement.asset}`, amount: String(requirement.amount),
-      payTo: requirement.payTo, expires: isoTime(new Date(now).getTime() + seconds * 1000),
+      asset: `${requirement.network}/erc20:${token}`, amount: String(requirement.amount),
+      payTo, expires: isoTime(new Date(now).getTime() + seconds * 1000),
     };
     const url = pr.resource?.url;
     if (typeof url === 'string' && url.length > 0 && url.length <= 2048) request.memo = url;

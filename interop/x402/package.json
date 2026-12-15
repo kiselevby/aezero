@@ -1,0 +1,14 @@
+{
+  "name": "aezero-interop-x402",
+  "private": true,
+  "type": "module",
+  "description": "Development-only harness: AEZERO against the official x402 SDK. Not part of any package.",
+  "dependencies": {
+    "@x402/core": "2.34.0",
+    "@x402/evm": "2.34.0",
+    "@x402/express": "2.34.0",
+    "@x402/fetch": "2.34.0",
+    "express": "5.3.0",
+    "viem": "2.58.13"
+  }
+}

@@ -82,15 +82,21 @@ export function createFakeChain({ start = 1_800_000_000, advancePerRead = 5 } = 
     state.nonces.set(sender, (state.nonces.get(sender) ?? 0n) + 1n);
     newBlock();
     const r = apply(evm.hex(f[7]), state.time);
-    const receipt = { transactionHash: hash, blockNumber: q(state.block), gasUsed: q(gasUsed), effectiveGasPrice: q(gasPrice), l1Fee: q(l1Fee), status: '0x0', logs: [] };
+    const blockHash = evm.hex(evm.keccak(Buffer.from(`block${state.block}`)));
+    const receipt = {
+      transactionHash: hash, blockNumber: q(state.block), blockHash, transactionIndex: '0x0', from: sender, to: cfg.usdc,
+      cumulativeGasUsed: q(gasUsed), gasUsed: q(gasUsed), effectiveGasPrice: q(gasPrice), l1Fee: q(l1Fee), status: '0x0',
+      type: '0x2', contractAddress: null, logsBloom: `0x${'0'.repeat(512)}`, logs: [],
+    };
+    const logMeta = { blockNumber: q(state.block), blockHash, transactionIndex: '0x0', removed: false };
     if (typeof r !== 'string') {
       state.used.add(r.id);
       state.usdc.set(r.auth.from, state.usdc.get(r.auth.from) - BigInt(r.auth.value));
       state.usdc.set(r.auth.to, (state.usdc.get(r.auth.to) ?? 0n) + BigInt(r.auth.value));
       receipt.status = '0x1';
       receipt.logs = [
-        { address: cfg.usdc, logIndex: '0x0', topics: [evm.TOPICS.authorizationUsed, pad(r.auth.from), r.auth.nonce], data: '0x', transactionHash: hash },
-        { address: cfg.usdc, logIndex: '0x1', topics: [evm.TOPICS.transfer, pad(r.auth.from), pad(r.auth.to)], data: evm.hex(evm.word(r.auth.value)), transactionHash: hash },
+        { ...logMeta, address: cfg.usdc, logIndex: '0x0', topics: [evm.TOPICS.authorizationUsed, pad(r.auth.from), r.auth.nonce], data: '0x', transactionHash: hash },
+        { ...logMeta, address: cfg.usdc, logIndex: '0x1', topics: [evm.TOPICS.transfer, pad(r.auth.from), pad(r.auth.to)], data: evm.hex(evm.word(r.auth.value)), transactionHash: hash },
       ];
     }
     state.receipts.set(hash, receipt);
@@ -112,6 +118,11 @@ export function createFakeChain({ start = 1_800_000_000, advancePerRead = 5 } = 
         const id = `${evm.checksumAddress(evm.hex(d.subarray(16, 36)))}:${evm.hex(d.subarray(36, 68))}`;
         return evm.hex(evm.word(state.used.has(id) ? 1 : 0));
       }
+      if (d.subarray(0, 4).equals(evm.SELECTORS.transferWithAuthorization)) {
+        const r = apply(data, state.time + 1); // simulation (eth_call) of transferWithAuthorization
+        if (typeof r === 'string') throw new Error(`execution reverted: FiatTokenV2: ${r}`);
+        return '0x';
+      }
       throw new Error('execution reverted: unknown call');
     },
     eth_getBlockByNumber: ([tag]) => {
@@ -120,6 +131,10 @@ export function createFakeChain({ start = 1_800_000_000, advancePerRead = 5 } = 
       return { number: q(number), timestamp: q(state.time), baseFeePerGas: q(1_000_000n) };
     },
     eth_maxPriorityFeePerGas: () => q(1000n),
+    eth_blockNumber: () => q(state.block),
+    eth_gasPrice: () => q(1_001_000n),
+    eth_getCode: ([a]) => (evm.sameAddress(a, cfg.usdc) ? '0x6080604052' : '0x'),
+    eth_getTransactionByHash: () => null,
     eth_getTransactionCount: ([a]) => q(state.nonces.get(key(a)) ?? 0n),
     eth_getBalance: ([a]) => q(state.eth.get(key(a)) ?? 0n),
     eth_estimateGas: ([{ data }]) => {

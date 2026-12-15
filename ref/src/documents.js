@@ -110,6 +110,16 @@ export const SCHEMAS = {
     created: req(is.time),
     sig: SIG,
   },
+  'aezero/payment-proof': {
+    ...HEADER,
+    request: req(is.digest),
+    payer: req(is.key),
+    network: req(is.network),
+    from: req(is.address),
+    nonce: req(is.address),
+    created: req(is.time),
+    sig: SIG,
+  },
   'aezero/trust': {
     ...HEADER,
     artifacts: arr({ digest: req(is.digest), kind: req(is.text), note: opt(is.text) }),

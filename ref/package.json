@@ -43,5 +43,9 @@
     "vectors": "node scripts/gen-vectors.js",
     "capsule": "node scripts/build-capsule.js",
     "mcp": "node mcp/server.js"
+  },
+  "dependencies": {
+    "@noble/curves": "2.5.0",
+    "@noble/hashes": "2.5.0"
   }
 }

@@ -1,7 +1,7 @@
 /**
  * Minimal synchronous HTTP client for network adapters. The protocol core is synchronous,
  * so each request runs in a short-lived child process. Never throws on HTTP errors:
- * returns `{ status, body }`, with status 0 when the outcome is unknown (timeout, network error).
+ * returns `{ status, body, headers }` (header names lower-case), with status 0 when the outcome is unknown (timeout, network error).
  */
 import { spawnSync } from 'node:child_process';
 
@@ -14,7 +14,9 @@ try {
   const text = await res.text();
   let parsed = null;
   try { parsed = JSON.parse(text); } catch { parsed = { text: text.slice(0, 2000) }; }
-  process.stdout.write(JSON.stringify({ status: res.status, body: parsed }));
+  const h = {};
+  for (const [k, v] of res.headers) h[k.toLowerCase()] = v;
+  process.stdout.write(JSON.stringify({ status: res.status, body: parsed, headers: h }));
 } catch (err) {
   process.stdout.write(JSON.stringify({ status: 0, error: String(err && err.name || err) }));
 }

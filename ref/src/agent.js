@@ -10,8 +10,18 @@
  *     binds `reference` (the request digest) into the transaction; throws an error with
  *     `settled: false` only when it is certain that nothing was transferred
  *   confirm({ network, tx }) -> { to, asset, amount, reference } | null
- *   lookup({ network, reference, from }) -> { network, tx } | null  (only transfers sent from `from`)
+ *   lookup({ network, reference, from, pending }) -> { network, tx } | { absent: true } | null
+ *     (only transfers sent from `from`; `absent` proves the transfer can never happen)
  *   lookupIsFinal: true if a null lookup proves the transfer never happened
+ *
+ * Optional adapter capabilities:
+ *   bindReference(requestDigest, payerId) -> reference that also commits to the payer's
+ *     identity key; when present it replaces the request digest as the on-network reference
+ *   authorize(home, { network, asset, amount, payTo, reference, validSeconds })
+ *     -> { network, authorization, signature, blockHint } signs a payment the payee submits
+ *   settle(home, { network, authorization, signature, blockHint }) -> { network, tx, fee }
+ *   checkAuthorization(payment, { payTo, amount }) -> null | reason code (offline checks)
+ * Settlements may carry `fee: { asset, amount }`, the network fee paid by the submitter.
  */
 import { canonicalize } from './canonical.js';
 import { digest, randomId, signDoc, verifyDoc } from './crypto.js';
@@ -27,6 +37,11 @@ function adapterFor(adapters, network) {
 
 function testnetCheck(adapters) {
   return (network) => adapters.some((a) => a.networks.some((n) => n.network === network && n.testnet === true));
+}
+
+/** The on-network reference for a payment of `requestDigest` by `payerId` (SPEC §4.2). */
+export function referenceFor(adapter, requestDigest, payerId) {
+  return typeof adapter?.bindReference === 'function' ? adapter.bindReference(requestDigest, payerId) : requestDigest;
 }
 
 function walletFor(identity, network) {
@@ -119,7 +134,7 @@ export class Signer extends Role {
     });
   }
 
-  #pay(requestInput, { intent: approvedIntent, approval, dryRun = false } = {}) {
+  #pay(requestInput, { intent: approvedIntent, approval, dryRun = false, settle = 'payer', validSeconds } = {}) {
     const now = this.now();
     const { doc: request, raw } = parse('aezero/request', requestInput);
     if (payeeSignature(raw, request) === 'invalid') return refuse('INVALID_REQUEST_SIGNATURE');
@@ -135,6 +150,8 @@ export class Signer extends Role {
     if (!adapter) return refuse('NO_ADAPTER');
     const wallet = walletFor(identity, request.network);
     if (!wallet) return refuse('NO_WALLET');
+    if (settle !== 'payer' && settle !== 'payee') return refuse('INVALID_OPTION');
+    if (settle === 'payee' && typeof adapter.authorize !== 'function') return refuse('PAYEE_SETTLEMENT_UNSUPPORTED');
 
     const key = loadIdentityKey(this.home);
     let intent;
@@ -185,15 +202,36 @@ export class Signer extends Role {
     });
     if (adapter.balance(request.network, wallet.address, request.asset) < amount(request.amount)) return fundingRequest();
 
+    const reference = referenceFor(adapter, requestDigest, identity.id);
+    const at = isoTime(now);
+    if (settle === 'payee') {
+      // Signing an authorization moves nothing; the payee submits it. It counts against the
+      // budget from now on, until it is settled or has expired unused (reconcile).
+      let authorization;
+      try {
+        authorization = adapter.authorize(this.home, {
+          network: request.network, asset: request.asset, amount: request.amount, payTo: request.payTo, reference, validSeconds,
+        });
+      } catch (err) {
+        return err.code === 'INSUFFICIENT_FUNDS' ? fundingRequest() : refuse(err.code ?? 'AUTHORIZATION_FAILED');
+      }
+      this.home.appendLedger({ at, kind: 'pending', intent, authorization });
+      if (approval) this.home.appendLedger({ at, kind: 'approval-used', approval: digest(approval) });
+      const proof = signDoc({
+        type: 'aezero/payment-proof', v: 1, request: requestDigest, payer: identity.id, network: request.network,
+        from: authorization.authorization.from, nonce: authorization.authorization.nonce, created: at,
+      }, key);
+      return { status: 'authorized', intent, payment: authorization, proof };
+    }
+
     // Record the attempt before money can move: if the process dies mid-transfer, the
     // pending entry still blocks a duplicate payment and still counts against the budget.
-    const at = isoTime(now);
     this.home.appendLedger({ at, kind: 'pending', intent });
     if (approval) this.home.appendLedger({ at, kind: 'approval-used', approval: digest(approval) });
     let settlement;
     try {
       settlement = adapter.transfer(this.home, {
-        network: request.network, asset: request.asset, amount: request.amount, payTo: request.payTo, reference: requestDigest,
+        network: request.network, asset: request.asset, amount: request.amount, payTo: request.payTo, reference,
       });
     } catch (err) {
       if (err?.settled === false) {
@@ -210,8 +248,34 @@ export class Signer extends Role {
       type: 'aezero/receipt', v: 1, request: intent.request, payer: intent.agent,
       settlement: { network: settlement.network, tx: settlement.tx }, created: isoTime(now),
     }, key);
-    this.home.appendLedger({ at: isoTime(now), kind: 'payment', intent, settlement, receipt });
+    const entry = { at: isoTime(now), kind: 'payment', intent, settlement: { network: settlement.network, tx: settlement.tx }, receipt };
+    if (settlement.fee) entry.fee = settlement.fee;
+    this.home.appendLedger(entry);
     return receipt;
+  }
+
+  /**
+   * Completes a payment the payee settled (after `pay(..., { settle: 'payee' })`): confirms
+   * `tx` on the network, checks that it is this agent's bound authorization, and returns
+   * `{ status: 'paid', receipt }`, or `{ status: 'unresolved' }` if it cannot be confirmed yet.
+   */
+  complete({ intent: intentId, tx }) {
+    return guarded(this.home, () => {
+      const key = loadIdentityKey(this.home);
+      const now = this.now();
+      const identity = this.identity();
+      const entry = unresolvedPending(this.home.readLedger()).find((e) => e.intent?.id === intentId);
+      if (!entry?.authorization) return refuse('UNKNOWN_INTENT');
+      const { intent } = entry;
+      const adapter = adapterFor(this.adapters, intent.network);
+      const reference = referenceFor(adapter, intent.request, identity.id);
+      const found = adapter?.confirm({ network: intent.network, tx, reference });
+      const from = walletFor(identity, intent.network)?.address;
+      const ok = found && found.reference === reference && found.from === from && found.to === intent.payTo
+        && found.asset === intent.asset && amount(found.amount) === amount(intent.amount);
+      if (!ok) return { status: 'unresolved', reasons: ['SETTLEMENT_NOT_CONFIRMED'], intent };
+      return { status: 'paid', receipt: this.#settle(intent, { network: intent.network, tx }, key, now) };
+    });
   }
 
   /**
@@ -224,12 +288,17 @@ export class Signer extends Role {
       const key = loadIdentityKey(this.home);
       const now = this.now();
       const identity = this.identity();
-      return unresolvedPending(this.home.readLedger()).map(({ intent }) => {
+      return unresolvedPending(this.home.readLedger()).map((pending) => {
+        const { intent } = pending;
         const adapter = adapterFor(this.adapters, intent.network);
         const from = walletFor(identity, intent.network)?.address;
-        const found = from ? adapter?.lookup?.({ network: intent.network, reference: intent.request, from }) ?? null : null;
-        if (found) return { intent: intent.id, status: 'paid', receipt: this.#settle(intent, found, key, now) };
-        if (adapter?.lookupIsFinal) {
+        const reference = referenceFor(adapter, intent.request, identity.id);
+        let found = null;
+        try {
+          found = from ? adapter?.lookup?.({ network: intent.network, reference, from, pending }) ?? null : null;
+        } catch { found = null; }
+        if (found?.tx) return { intent: intent.id, status: 'paid', receipt: this.#settle(intent, found, key, now) };
+        if (found?.absent || (!found && adapter?.lookupIsFinal)) {
           this.home.appendLedger({ at: isoTime(now), kind: 'aborted', intent: { id: intent.id }, reason: 'NOT_SETTLED' });
           return { intent: intent.id, status: 'aborted' };
         }
@@ -291,22 +360,94 @@ export class Payee extends Role {
     // Expiry is not checked here (SPEC §6.4): a bound, sufficient settlement is never kept and rejected.
     if (receipt.settlement.network !== request.network) return { ok: false, code: 'WRONG_NETWORK' };
 
-    const replay = ledger.some((e) => e.kind === 'received'
-      && (e.request === receipt.request || e.tx === receipt.settlement.tx));
-    if (replay) return { ok: false, code: 'REPLAY' };
-
     const adapter = adapterFor(this.adapters, request.network);
     if (!adapter) return { ok: false, code: 'NO_ADAPTER' };
-    const tx = adapter.confirm(receipt.settlement);
+    // With a payer-binding adapter the reference commits to receipt.payer: a receipt naming
+    // anyone but the identity whose key the payment was bound to cannot match (T26).
+    const reference = referenceFor(adapter, receipt.request, receipt.payer);
+
+    const replay = ledger.some((e) => e.kind === 'received'
+      && (e.request === receipt.request || (e.tx === receipt.settlement.tx && (e.reference ?? receipt.request) === reference)));
+    if (replay) return { ok: false, code: 'REPLAY' };
+
+    const tx = adapter.confirm({ ...receipt.settlement, reference });
     if (!tx) return { ok: false, code: 'SETTLEMENT_NOT_FOUND' };
     if (tx.to !== request.payTo || tx.asset !== request.asset) return { ok: false, code: 'SETTLEMENT_MISMATCH' };
     if (amount(tx.amount) < amount(request.amount)) return { ok: false, code: 'UNDERPAID' };
-    if (tx.reference !== receipt.request) return { ok: false, code: 'SETTLEMENT_NOT_BOUND' };
+    if (tx.reference !== reference) return { ok: false, code: 'SETTLEMENT_NOT_BOUND' };
+    if (tx.final === false) return { ok: false, code: 'NOT_FINAL' };
 
     this.home.appendLedger({
-      at: isoTime(this.now()), kind: 'received', request: receipt.request, tx: receipt.settlement.tx, receipt: raw,
+      at: isoTime(this.now()), kind: 'received', request: receipt.request, tx: receipt.settlement.tx, reference,
+      payer: receipt.payer, bound: reference !== receipt.request, receipt: raw,
     });
-    return { ok: true, request };
+    return { ok: true, request, payer: receipt.payer, bound: reference !== receipt.request };
+  }
+
+  /**
+   * Accepts a payment authorization for a request this payee issued and submits it itself
+   * (the x402 flow; the payee pays the network fee). `proof` is the payer's signed
+   * `aezero/payment-proof`; with it the payment is bound to the payer's identity. Without it
+   * (`allowUnbound`), it is accepted as an anonymous payment, as from a plain x402 client.
+   * Returns `{ ok: true, request, tx, payer, bound, fee }` or `{ ok: false, code }`.
+   */
+  acceptAuthorization({ request: requestDigest, payment, proof, allowUnbound = false }) {
+    const result = guarded(this.home, () => this.#accept({ requestDigest, payment, proof, allowUnbound }));
+    return result.status === 'refused' ? { ok: false, code: result.reasons[0] } : result;
+  }
+
+  #accept({ requestDigest, payment, proof, allowUnbound }) {
+    const ledger = this.home.readLedger();
+    const issued = ledger.find((e) => e.kind === 'issued' && digest(e.request) === requestDigest);
+    if (!issued) return { ok: false, code: 'UNKNOWN_REQUEST' };
+    const request = issued.request;
+    if (payment?.network !== request.network) return { ok: false, code: 'WRONG_NETWORK' };
+    const adapter = adapterFor(this.adapters, request.network);
+    if (typeof adapter?.settle !== 'function') return { ok: false, code: 'PAYEE_SETTLEMENT_UNSUPPORTED' };
+    const auth = payment.authorization;
+    if (!auth || typeof auth !== 'object') return { ok: false, code: 'INVALID_AUTHORIZATION' };
+
+    let payer = null;
+    if (proof !== undefined) {
+      let doc;
+      try { ({ doc } = parse('aezero/payment-proof', proof)); } catch { return { ok: false, code: 'INVALID_PROOF' }; }
+      if (!verifyDoc(proof, doc.payer)) return { ok: false, code: 'INVALID_PROOF' };
+      if (doc.request !== requestDigest || doc.network !== request.network || doc.nonce !== auth.nonce
+        || String(doc.from).toLowerCase() !== String(auth.from).toLowerCase()) return { ok: false, code: 'PROOF_MISMATCH' };
+      if (referenceFor(adapter, requestDigest, doc.payer) !== auth.nonce) return { ok: false, code: 'SETTLEMENT_NOT_BOUND' };
+      payer = doc.payer;
+    } else if (!allowUnbound) {
+      return { ok: false, code: 'PROOF_REQUIRED' };
+    }
+
+    const problem = adapter.checkAuthorization(payment, { payTo: request.payTo, amount: request.amount });
+    if (problem) return { ok: false, code: problem };
+    if (ledger.some((e) => e.kind === 'received' && (e.request === requestDigest || e.reference === auth.nonce))) return { ok: false, code: 'REPLAY' };
+    const open = ledger.filter((e) => e.kind === 'settling' && e.request === requestDigest)
+      .filter((s) => !ledger.some((e) => (e.kind === 'settle-aborted' || e.kind === 'received') && e.request === requestDigest && e.at >= s.at));
+    if (open.length) return { ok: false, code: 'PAYMENT_PENDING' };
+
+    // Record the attempt before submitting, so an interrupted settlement is never forgotten.
+    this.home.appendLedger({ at: isoTime(this.now()), kind: 'settling', request: requestDigest, reference: auth.nonce, from: auth.from });
+    let settlement;
+    try {
+      settlement = adapter.settle(this.home, payment);
+    } catch (err) {
+      if (err?.settled === false) {
+        this.home.appendLedger({ at: isoTime(this.now()), kind: 'settle-aborted', request: requestDigest, reason: err.code });
+        return { ok: false, code: err.code ?? 'SETTLEMENT_FAILED' };
+      }
+      return { ok: false, code: 'SETTLEMENT_UNRESOLVED' };
+    }
+    const tx = adapter.confirm({ network: request.network, tx: settlement.tx, reference: auth.nonce });
+    if (!tx || tx.to !== request.payTo || amount(tx.amount) !== amount(request.amount)) return { ok: false, code: 'SETTLEMENT_UNRESOLVED' };
+    const entry = {
+      at: isoTime(this.now()), kind: 'received', request: requestDigest, tx: settlement.tx, reference: auth.nonce,
+      payer, bound: payer !== null, from: tx.from,
+    };
+    if (settlement.fee) entry.fee = settlement.fee;
+    this.home.appendLedger(entry);
+    return { ok: true, request, tx: settlement.tx, payer, bound: payer !== null, from: tx.from, fee: settlement.fee ?? null };
   }
 }
 

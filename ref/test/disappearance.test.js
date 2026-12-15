@@ -59,13 +59,24 @@ test('source code contains no network modules, calls, URLs, or hostnames', () =>
   }
 });
 
-test('zero runtime and development dependencies', () => {
+test('the core has zero dependencies; only the optional EVM adapter uses two pinned, audited libraries', () => {
   const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  for (const field of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
-    assert.equal(pkg[field], undefined, field);
+  for (const field of ['devDependencies', 'peerDependencies', 'optionalDependencies']) assert.equal(pkg[field], undefined, field);
+  assert.deepEqual(pkg.dependencies, { '@noble/curves': '2.5.0', '@noble/hashes': '2.5.0' }, 'exact pins only');
+  const lock = JSON.parse(fs.readFileSync(new URL('../package-lock.json', import.meta.url), 'utf8'));
+  const locked = Object.entries(lock.packages).filter(([k]) => k.startsWith('node_modules/'));
+  assert.deepEqual(locked.map(([k]) => k).sort(), ['node_modules/@noble/curves', 'node_modules/@noble/hashes']);
+  for (const [, meta] of locked) assert.match(meta.integrity ?? '', /^sha512-/);
+  for (const dir of ['../src/', '../ext/', '../mcp/']) {
+    for (const file of sourceFiles(new URL(dir, import.meta.url).pathname)) {
+      const imports = [...fs.readFileSync(file, 'utf8').matchAll(/from\s+'([^']+)'/g)].map((m) => m[1]);
+      for (const spec of imports) assert.ok(spec.startsWith('node:') || spec.startsWith('.'), `${file} imports ${spec}`);
+    }
   }
-  for (const file of sourceFiles(SRC.pathname)) {
+  for (const file of sourceFiles(new URL('../net/', import.meta.url).pathname)) {
     const imports = [...fs.readFileSync(file, 'utf8').matchAll(/from\s+'([^']+)'/g)].map((m) => m[1]);
-    for (const spec of imports) assert.ok(spec.startsWith('node:') || spec.startsWith('.'), `${file} imports ${spec}`);
+    const external = imports.filter((spec) => !spec.startsWith('node:') && !spec.startsWith('.'));
+    if (file.endsWith('/evm.js')) assert.deepEqual(external.sort(), ['@noble/curves/secp256k1.js', '@noble/hashes/sha3.js']);
+    else assert.deepEqual(external, [], `${file} imports ${external}`);
   }
 });

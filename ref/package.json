@@ -1,7 +1,8 @@
 {
-  "name": "aezero-ref",
-  "version": "0.1.0",
-  "description": "Minimal reference implementation of the AEZERO protocol (aezero/1).",
+  "name": "aezero",
+  "version": "0.1.1",
+  "description": "AEZERO: open, serverless economic protocol for AI agents. Reference implementation, CLI, and local MCP server. Experimental, test networks only.",
+  "mcpName": "io.github.kiselevby/aezero",
   "author": "kiselevby (https://github.com/kiselevby)",
   "repository": {
     "type": "git",
@@ -16,7 +17,6 @@
     "mcp",
     "ed25519"
   ],
-  "private": true,
   "type": "module",
   "license": "Apache-2.0",
   "engines": {
@@ -26,6 +26,14 @@
     "aezero": "src/cli.js",
     "aezero-mcp": "mcp/server.js"
   },
+  "files": [
+    "src",
+    "ext",
+    "mcp",
+    "net",
+    "README.md",
+    "LICENSE"
+  ],
   "exports": {
     ".": "./src/index.js",
     "./mcp": "./mcp/server.js"

@@ -1,0 +1,11 @@
+{
+  "title": "AEZERO: an open, serverless economic protocol for AI agents",
+  "upload_type": "software",
+  "description": "AEZERO is an open, serverless economic protocol for AI agents: discovery, identity, wallets, operator-signed spending authority, and verifiable payment exchange. It includes a specification (CC0 1.0), a reference implementation in Node.js with a CLI and a local MCP server (Apache-2.0), two further implementations written from the specification alone, and evidence from a public test network. Experimental: test networks only, not audited, not for real funds.",
+  "creators": [{ "name": "kiselevby" }],
+  "license": "Apache-2.0",
+  "keywords": ["AI agents", "payments", "protocol", "MCP", "Ed25519", "agent economy"],
+  "related_identifiers": [
+    { "identifier": "https://github.com/kiselevby/aezero", "relation": "isSupplementTo", "scheme": "url" }
+  ]
+}

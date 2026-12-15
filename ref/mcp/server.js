@@ -16,12 +16,13 @@
  * Environment: AEZERO_HOME (agent home), AEZERO_SIM_STATE (simulated network state file),
  * AEZERO_STELLAR_TESTNET=1 (enable the Stellar testnet adapter; needs network access).
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { Home, createIdentity, loadIdentity, Signer, Payee, extractFrom402, parse, digest, ProtocolError } from '../src/index.js';
 import { createSimLedger } from '../src/adapters/sim-ledger.js';
 import { readSupport } from '../ext/support.js';
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_LINE = 1024 * 1024;
 
@@ -321,6 +322,7 @@ export async function serve({ input = process.stdin, output = process.stdout, en
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+const isMain = () => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(new URL(import.meta.url).pathname); } catch { return false; } };
+if (process.argv[1] && isMain()) {
   serve();
 }

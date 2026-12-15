@@ -13,6 +13,12 @@ import {
 import { createSimLedger } from './adapters/sim-ledger.js';
 
 const [command, ...args] = process.argv.slice(2);
+if (command === 'mcp') {
+  // `aezero mcp` starts the local MCP server (stdio), the same as the `aezero-mcp` binary.
+  const { serve } = await import('../mcp/server.js');
+  await serve();
+  process.exit(0);
+}
 const home = new Home();
 const simState = process.env.AEZERO_SIM_STATE ?? path.join(home.dir, 'sim-network.json');
 const adapters = [createSimLedger({ statePath: simState })];
@@ -49,7 +55,7 @@ const commands = {
 };
 
 if (!commands[command]) {
-  process.stderr.write(`usage: aezero <${Object.keys(commands).join('|')}> [args]\n`);
+  process.stderr.write(`usage: aezero <${[...Object.keys(commands), 'mcp'].join('|')}> [args]\n`);
   process.exit(2);
 }
 try {

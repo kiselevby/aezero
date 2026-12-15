@@ -2,7 +2,7 @@
 
 ## Boundary of this release
 
-**AEZERO v0.1.0 is experimental. Use it on test networks only. It has not been audited by anyone outside the project. Never use it with real funds.**
+**AEZERO 0.1.x is experimental. Use it on test networks only. It has not been audited by anyone outside the project. Never use it with real funds.**
 
 - No adapter for any main network is included. The included adapters refuse main networks, and a test checks this.
 - The included Stellar adapter refuses any network but the Stellar test network. It checks the node's network passphrase, and the testnet network id is fixed inside every signature.

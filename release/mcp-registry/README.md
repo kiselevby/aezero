@@ -1,14 +1,8 @@
 # MCP registry metadata
 
-`server.json.template` describes the optional local MCP adapter (`ref/mcp/server.js`, stdio, no hosted service) for an MCP server registry. It is a template: the placeholders in angle brackets depend on publication decisions that have not been made.
+`server.json` describes the optional local MCP adapter (`ref/mcp/server.js`, stdio, no hosted service) for the MCP server registry. It points to the npm package `aezero`, whose `package.json` carries the matching `mcpName`.
 
-Before submitting:
-
-1. Publish the npm package first (`release/PUBLISHING.md`). Registries verify that the package exists.
-2. The namespace `io.github.kiselevby` is proven by signing in to the registry with that GitHub account.
-3. Add `"mcpName": "io.github.kiselevby/aezero"` to `ref/package.json`; registries use it to match the package to this entry.
-4. Fill in `<NPM_PACKAGE_NAME>` with the published package name, then remove `.template` from the file name.
-5. Validate the file against the schema named in `$schema` before submitting.
+To submit: publish the npm package first, sign in to the registry with the GitHub account `kiselevby` (namespace `io.github.kiselevby`), and publish this file.
 
 A registry entry is one optional discovery channel. The adapter never contacts any registry.
 
@@ -17,7 +11,7 @@ A registry entry is one optional discovery channel. The adapter never contacts a
 ```json
 {
   "mcpServers": {
-    "aezero": { "command": "node", "args": ["/path/to/ref/mcp/server.js"], "env": { "AEZERO_HOME": "/path/to/agent-home" } }
+    "aezero": { "command": "npx", "args": ["-y", "aezero", "mcp"], "env": { "AEZERO_HOME": "/path/to/agent-home" } }
   }
 }
 ```

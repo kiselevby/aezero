@@ -70,10 +70,9 @@ def _is_value(v):
 
 
 def _is_fee(f):
-    """A `fee` field: null (no fee) or {asset, amount}, optionally with network."""
+    """A `fee` field (SPEC 3.5): {asset, amount} on the network of its entry, or null."""
     return f is None or (isinstance(f, dict) and docs.is_asset(f.get('asset'))
-                         and docs.is_amount(f.get('amount'))
-                         and ('network' not in f or docs.is_network(f['network'])))
+                         and docs.is_amount(f.get('amount')))
 
 
 def entry_is_well_formed(e):
@@ -84,6 +83,10 @@ def entry_is_well_formed(e):
     if kind == 'fee' and not _is_value(e):
         return False
     if kind in ('payment', 'received') and not _is_fee(e.get('fee')):
+        return False
+    if kind == 'received' and isinstance(e.get('fee'), dict) and not docs.is_network(e.get('network')):
+        return False
+    if kind == 'pending' and not _is_fee(e.get('maxFee')):
         return False
     return True
 
@@ -96,42 +99,37 @@ def latest_at(entries):
     times = [t for t in times if t is not None]
     return max(times) if times else None
 
-def resolved_intent_ids(entries):
-    return {_intent_id(e) for e in entries if e.get('kind') in ('payment', 'aborted')} - {None}
-
-
 def unresolved_pending(entries):
-    done = resolved_intent_ids(entries)
-    out = []
-    for e in entries:
-        if e.get('kind') == 'pending':
-            iid = _intent_id(e)
-            if iid is None or iid not in done:
-                out.append(e)
-    return out
+    """`pending` entries with no *later* (in ledger order) `payment` or `aborted` entry for
+    the same intent id (SPEC 3.5)."""
+    resolved_later, out = set(), []
+    for e in reversed(entries):
+        iid = _intent_id(e)
+        if e.get('kind') in ('payment', 'aborted'):
+            resolved_later.add(iid)
+        elif e.get('kind') == 'pending' and (iid is None or iid not in resolved_later):
+            out.append(e)
+    return out[::-1]
 
 
 def _spending(entries):
     """Yield (at, network, asset, amount) for everything that left the wallets (SPEC 3.5):
-    `payment` and unresolved `pending` amounts, `fee` entries, and fees recorded on
-    `payment` and `received` entries."""
-    issued = issued_requests(entries)
+    `payment` amounts, unresolved `pending` amounts with their maximum fee, `fee` entries,
+    and fees recorded on `payment` and `received` entries."""
     pending = unresolved_pending(entries)
     for e in entries:
         kind = e.get('kind')
         if kind == 'payment' or (kind == 'pending' and any(e is p for p in pending)):
             it = e['intent']
             yield e.get('at'), it.get('network'), it.get('asset'), it.get('amount')
+            # a fee is on the network of its entry (SPEC 3.5)
+            fee = e.get('fee') if kind == 'payment' else e.get('maxFee')
+            if isinstance(fee, dict):
+                yield e.get('at'), it.get('network'), fee.get('asset'), fee.get('amount')
         elif kind == 'fee':
             yield e.get('at'), e.get('network'), e.get('asset'), e.get('amount')
-        if kind in ('payment', 'received') and isinstance(e.get('fee'), dict):
-            fee = e['fee']
-            network = fee.get('network')
-            if network is None and kind == 'payment':
-                network = e['intent'].get('network')
-            if network is None and kind == 'received':
-                network = (issued.get(e.get('request')) or {}).get('network')
-            yield e.get('at'), network, fee.get('asset'), fee.get('amount')
+        elif kind == 'received' and isinstance(e.get('fee'), dict):
+            yield e.get('at'), e.get('network'), e['fee'].get('asset'), e['fee'].get('amount')
 
 
 def period_spent(entries, network, asset, now, period_seconds):

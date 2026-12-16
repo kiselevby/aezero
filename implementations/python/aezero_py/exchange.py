@@ -10,7 +10,7 @@ from . import authority, docs
 from . import ledger as L
 from .crypto import b64u, digest, verify_doc
 from .errors import AezError
-from .timeutil import add_seconds, format_time
+from .timeutil import add_seconds, format_time, utcnow
 from .untrusted import check_request_format
 from .wallet import NOT_TRANSFERRED, SETTLED, AdapterError
 
@@ -57,9 +57,18 @@ class Signer:
             return a.classify(network) == 'testnet'
         return network in self.known_testnets
 
-    def status(self):
-        ident = self.home.load_identity()
-        return {'identity': ident['id'], 'isolation': self.isolation,
+    def status(self, now=None):
+        """The authority summary, with the isolation status (SPEC 3.6 "Verification")."""
+        now = utcnow() if now is None else now
+        with self.home.lock():
+            ident, _, policy = self.home.load_state(now)
+        valid = authority.policy_is_valid(policy, ident, now)
+        mandate = None
+        if isinstance(policy, dict):
+            mandate = {k: policy.get(k) for k in ('issued', 'expires', 'mainnet', 'networks', 'limits', 'payees')}
+            mandate['valid'] = bool(valid)
+        return {'identity': ident['id'], 'operator': ident['operator'], 'isolation': self.isolation,
+                'mandate': mandate,
                 'networks': {w['network']: ('testnet' if self.is_testnet(w['network']) else 'mainnet')
                              for w in ident['wallets']}}
 
@@ -126,7 +135,7 @@ class Signer:
         # 5. replay
         if L.received(entries, receipt['request'], tx):
             return {'ok': False, 'code': 'REPLAY'}
-        self.home.ledger.append({'kind': 'received', 'request': receipt['request'], 'tx': tx,
+        self.home.ledger.append({'kind': 'received', 'network': net, 'request': receipt['request'], 'tx': tx,
                                  'reference': reference, 'payer': receipt['payer'],
                                  'bound': adapter.binds_payer, 'fee': None}, now)
         # an anonymous payment's `payer` is not proof of who paid (SPEC 4.6)
@@ -162,19 +171,23 @@ class Signer:
         wallet = self.home.find_wallet(ident, network)
         if wallet is None:
             return refused('NO_WALLET')
-        # Intent and evaluation (SPEC 3.3).
+        # INTENT_MISMATCH before evaluation (SPEC 4.4).
         if intent is None:
             intent = self._sign({
                 'type': 'aezero/intent', 'v': 1, 'id': new_id(), 'agent': ident['id'], 'request': rd,
                 'network': network, 'asset': request['asset'], 'amount': request['amount'],
                 'payTo': request['payTo'], 'created': format_time(now)})
+        elif not _same_terms(intent, request, rd, ident['id']):
+            return refused('INTENT_MISMATCH')
         decision, reasons = authority.evaluate(ident, policy, intent, entries, now, self.is_testnet,
-                                               isolated=self.isolation == 'verified')
+                                               self.isolation == 'verified')
         if decision == authority.DENY:
             return {'status': 'denied', 'reasons': reasons, 'intent': intent}
-        # Refusals after evaluation.
-        if not _same_terms(intent, request, rd, ident['id']):
-            return refused('INTENT_MISMATCH')
+        # FEES_NOT_ALLOWED after evaluation, approval checks after both.
+        max_fee = adapter.max_fee(network, request['asset'])
+        if not authority.fees_allowed(policy, ident, entries, now, network, max_fee,
+                                      (request['asset'], request['amount'])):
+            return refused('FEES_NOT_ALLOWED')
         approval_digest = None
         if decision == authority.APPROVAL_REQUIRED:
             if approval is None:
@@ -184,10 +197,6 @@ class Signer:
                         'operatorRequest': req}
             authority.check_approval(approval, intent, ident, entries, now)  # raises -> refused
             approval_digest = digest(approval)
-        max_fee = adapter.max_fee(network, request['asset'])
-        if not authority.fees_allowed(policy, entries, now, network, max_fee,
-                                      (request['asset'], request['amount'])):
-            return refused('FEES_NOT_ALLOWED')
         # Funds.
         seed = self.home._wallet_seed(network)
         if adapter.address(seed) != wallet['address']:
@@ -200,19 +209,20 @@ class Signer:
         if bal < amount:
             fr = authority.operator_request(
                 'funding', ident['id'], now, self._sign, network=network, asset=request['asset'],
-                address=wallet['address'], amount=str(amount - bal), reason='Payment for terms ' + rd)
+                address=wallet['address'], amount=request['amount'], reason='Payment for terms ' + rd)
             return {'status': 'insufficient-funds', 'operatorRequest': fr, 'intent': intent}
         # 4. pending first, then transfer
         if approval_digest is not None:
             self.home.ledger.append({'kind': 'approval-used', 'approval': approval_digest}, now)
-        self.home.ledger.append({'kind': 'pending', 'intent': intent}, now)
+        self.home.ledger.append({'kind': 'pending', 'intent': intent,
+                                 'maxFee': _fee(max_fee)}, now)
         reference = adapter.reference(rd, ident['id'])
         result = adapter.transfer(network, seed, request['payTo'], request['asset'], amount, reference)
         # 5.
         if result.status == SETTLED:
             receipt = self._receipt(rd, ident, network, result.tx, now)
             self.home.ledger.append({'kind': 'payment', 'intent': intent, 'receipt': receipt,
-                                     'fee': _fee(result.fee, network)}, now)
+                                     'fee': _fee(result.fee)}, now)
             return {'status': 'paid', 'receipt': receipt, 'intent': intent}
         if result.status == NOT_TRANSFERRED:
             self.home.ledger.append({'kind': 'aborted', 'intent': {'id': intent['id']},
@@ -263,7 +273,7 @@ class Signer:
                         and rec.get('amount') == intent.get('amount'):
                     receipt = self._receipt(intent['request'], ident, net, tx, now)
                     self.home.ledger.append({'kind': 'payment', 'intent': intent, 'receipt': receipt,
-                                             'fee': _fee(rec.get('fee'), net)}, now)
+                                             'fee': _fee(rec.get('fee'))}, now)
                     out.update(status='paid', receipt=receipt)
                 elif tx is None and final:
                     self.home.ledger.append({'kind': 'aborted', 'intent': {'id': intent.get('id')},
@@ -272,8 +282,9 @@ class Signer:
             return results
 
 
-def _fee(fee, network):
-    """A ledger `fee` field: {network, asset, amount}, or None when nothing was paid."""
+def _fee(fee):
+    """A ledger `fee` field (SPEC 3.5): {asset, amount} on the network of its entry, or None
+    when nothing was (or can be) paid."""
     if not isinstance(fee, dict) or not docs.is_amount(fee.get('amount')) or fee['amount'] == '0':
         return None
-    return {'network': network, 'asset': fee['asset'], 'amount': fee['amount']}
+    return {'asset': fee['asset'], 'amount': fee['amount']}

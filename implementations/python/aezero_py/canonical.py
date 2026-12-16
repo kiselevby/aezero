@@ -82,6 +82,14 @@ def _reject_float(s):
     raise ValueError('non-integer number')
 
 
+def _strict_int(s):
+    # SPEC 1.1: every number in the JSON text matches 0|-?[1-9][0-9]*; the decoder already
+    # sends fractions and exponents to _reject_float, so only -0 is left to refuse here
+    if s == '-0':
+        raise ValueError('negative zero')
+    return int(s)
+
+
 def _reject_const(s):
     raise ValueError('invalid constant')
 
@@ -125,12 +133,12 @@ def check_value(v):
 def parse_json(data):
     """Strictly parse JSON text (str or bytes) into the aezero value space.
 
-    Raises ValueError on floats, NaN/Infinity, duplicate keys, unsafe integers,
+    Raises ValueError on fractions, exponents and -0 (checked on the text), NaN/Infinity, duplicate keys, unsafe integers,
     unpaired surrogates (a valid escaped pair decodes to one character), or invalid UTF-8.
     """
     if isinstance(data, (bytes, bytearray)):
         data = bytes(data).decode('utf-8')  # strict
-    v = json.loads(data, parse_float=_reject_float, parse_constant=_reject_const,
+    v = json.loads(data, parse_float=_reject_float, parse_int=_strict_int, parse_constant=_reject_const,
                    object_pairs_hook=_pairs)
     check_value(v)
     return v

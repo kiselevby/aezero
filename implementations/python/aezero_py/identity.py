@@ -12,7 +12,7 @@ from .crypto import Seed, sign_doc, verify_doc
 from .errors import AezError
 from .ledger import Ledger, latest_at
 from .lock import home_lock
-from .timeutil import format_time, parse_time_or_none
+from .timeutil import format_time, parse_time_or_none, utcnow
 
 
 def default_home():
@@ -75,7 +75,7 @@ class Home:
     def init(self, now):
         """Create a new identity. If one exists, return it unchanged (after verification)."""
         if self.exists():
-            return self.load_identity()
+            return self.load_identity(now)
         os.makedirs(self.path, mode=0o700, exist_ok=True)
         os.chmod(self.path, 0o700)
         os.makedirs(self.secrets, mode=0o700, exist_ok=True)
@@ -84,7 +84,7 @@ class Home:
         os.chmod(self.wallets_dir, 0o700)
         with self.lock():
             if self.exists():
-                return self.load_identity()
+                return self.load_identity(now)
             seed = Seed(os.urandom(32))
             _write_secret(self.key_path, seed._export_hex())
             ident = {'type': 'aezero/identity', 'v': 1, 'id': seed.key_id, 'seq': 0,
@@ -132,30 +132,29 @@ class Home:
             raise AezError('CORRUPTED_STATE')
 
     # ---- identity ----
-    def load_identity(self):
-        """Load identity.json and check it: format, self-signature, key match, permissions."""
-        return self.load_state(None)[0]
+    def load_identity(self, now=None):
+        """Load identity.json and check it (see load_state)."""
+        return self.load_state(now)[0]
 
-    def load_state(self, now):
+    def load_state(self, now=None):
         """Read identity, ledger and mandate, then check them in the order of the SPEC 4.4
         table: CORRUPTED_STATE, INVALID_IDENTITY, INSECURE_STATE, CLOCK_ROLLBACK.
-        With now=None the ledger and mandate are not read and the clock is not checked."""
+        Every operation on the state goes through here, so every one of them refuses on a
+        clock behind the ledger (SPEC 3.6 I6). `now` defaults to the system clock."""
+        now = utcnow() if now is None else now
         if not self.exists():
             raise AezError('NOT_INITIALIZED')
         ident = read_json_file(self.identity_path)
         seed = self._identity_seed()
-        entries = policy = None
-        if now is not None:
-            entries = self.ledger.read()
-            policy = self.load_policy()
+        entries = self.ledger.read()
+        policy = self.load_policy()
         if docs.validate('identity', ident) is not None or ident['id'] != seed.key_id \
                 or not verify_doc(ident, ident['id']):
             raise AezError('INVALID_IDENTITY')
         self.check_permissions()
-        if now is not None:
-            latest = latest_at(entries)
-            if latest is not None and now < latest:
-                raise AezError('CLOCK_ROLLBACK')  # SPEC 3.6 I6
+        latest = latest_at(entries)
+        if latest is not None and now < latest:
+            raise AezError('CLOCK_ROLLBACK')
         return ident, entries, policy
 
     def _store_identity(self, ident):
@@ -166,11 +165,11 @@ class Home:
         _write_json_atomic(self.identity_path, ident)
         return ident
 
-    def set_operator(self, operator):
+    def set_operator(self, operator, now=None):
         if not docs.is_key(operator):
             raise AezError('INVALID_OPERATOR')
         with self.lock():
-            ident = self.load_identity()
+            ident = self.load_identity(now)
             if ident['operator'] == operator:
                 return ident
             if ident['operator'] is not None:
@@ -185,10 +184,10 @@ class Home:
                 return w
         return None
 
-    def create_wallet(self, adapter, network):
+    def create_wallet(self, adapter, network, now=None):
         """SPEC 2.2. Returns {network, address, adapter}; key material stays in secrets/."""
         with self.lock():
-            ident = self.load_identity()
+            ident = self.load_identity(now)
             w = self.find_wallet(ident, network)
             if w is not None:
                 return {'network': w['network'], 'address': w['address'], 'adapter': w['adapter']}
@@ -216,16 +215,14 @@ class Home:
         return read_json_file(self.policy_path)
 
     def install_policy(self, policy, now):
-        """SPEC 3.2. Install only a valid, current mandate whose `issued` is later than the
-        installed one's. INVALID_POLICY when it is not a mandate signed by our operator for
-        this agent; STALE_MANDATE when it is not current or not newer."""
-        from .authority import in_window, policy_signed_for
+        """SPEC 3.2. INVALID_POLICY unless schema-valid, signed by the identity's operator, for
+        this agent and current; STALE_MANDATE unless its `issued` is later than the installed
+        mandate's (expired or not)."""
+        from .authority import policy_is_valid
         with self.lock():
             ident, _, current = self.load_state(now)
-            if not policy_signed_for(policy, ident):
+            if not policy_is_valid(policy, ident, now):
                 raise AezError('INVALID_POLICY')
-            if not in_window(policy['issued'], policy['expires'], now):
-                raise AezError('STALE_MANDATE')
             if current is not None:
                 old = parse_time_or_none(current.get('issued')) if isinstance(current, dict) else None
                 if old is None:

@@ -111,8 +111,9 @@ class FlowTests(unittest.TestCase):
         req = {'type': 'aezero/request', 'v': 1, 'id': 'M' * 22, 'network': 'aezsim:main', 'asset': 'native',
                'amount': '5', 'payTo': 'aezsim1' + '0' * 40, 'expires': '2026-01-10T00:05:00Z'}
         signer = Signer(self.w.payer_home, [main])
-        self.assertEqual(signer.status()['isolation'], 'unverified')
-        self.assertEqual(signer.status()['networks']['aezsim:main'], 'mainnet')
+        st = signer.status(NOW)
+        self.assertEqual((st['isolation'], st['networks']['aezsim:main']), ('unverified', 'mainnet'))
+        self.assertTrue(st['mandate']['valid'])
         for i, mainnet in enumerate((False, True)):
             pol = authority.make_policy(policy_fields(
                 self.w.payer_id, issued='2026-01-0%dT00:00:00Z' % (2 + i), mainnet=mainnet,
@@ -139,16 +140,24 @@ class FlowTests(unittest.TestCase):
         newer = authority.make_policy(policy_fields(self.w.payer_id, issued='2026-01-05T00:00:00Z'),
                                       self.w.operator)
         home.install_policy(newer, NOW)
-        for issued, expires in (('2026-01-05T00:00:00Z', '2026-02-01T00:00:00Z'),  # not later
-                                ('2026-01-03T00:00:00Z', '2026-02-01T00:00:00Z'),  # older
-                                ('2026-01-06T00:00:00Z', '2026-01-10T00:00:00Z'),  # expires now
-                                ('2026-01-11T00:00:00Z', '2026-02-01T00:00:00Z')):  # not yet valid
+        for issued, expires, code in (
+                ('2026-01-05T00:00:00Z', '2026-02-01T00:00:00Z', 'STALE_MANDATE'),  # not later
+                ('2026-01-03T00:00:00Z', '2026-02-01T00:00:00Z', 'STALE_MANDATE'),  # older
+                ('2026-01-06T00:00:00Z', '2026-01-10T00:00:00Z', 'INVALID_POLICY'),  # expires now
+                ('2026-01-11T00:00:00Z', '2026-02-01T00:00:00Z', 'INVALID_POLICY')):  # not yet current
             with self.subTest(issued=issued, expires=expires):
                 pol = authority.make_policy(policy_fields(self.w.payer_id, issued=issued, expires=expires),
                                             self.w.operator)
                 with self.assertRaises(AezError) as cm:
                     home.install_policy(pol, NOW)
-                self.assertEqual(cm.exception.code, 'STALE_MANDATE')
+                self.assertEqual(cm.exception.code, code)
+        # the installed mandate blocks older ones even after it expires
+        later = NOW + datetime.timedelta(days=30)
+        pol = authority.make_policy(policy_fields(self.w.payer_id, issued='2026-01-04T00:00:00Z',
+                                                  expires='2026-03-01T00:00:00Z'), self.w.operator)
+        with self.assertRaises(AezError) as cm:
+            home.install_policy(pol, later)
+        self.assertEqual(cm.exception.code, 'STALE_MANDATE')
         self.assertEqual(home.load_policy(), newer)
 
     def test_no_operator_no_spending(self):
@@ -167,6 +176,13 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(self.w.payer.pay(self.w.request(), NOW)['status'], 'paid')
         earlier = NOW - datetime.timedelta(seconds=1)
         self.assertEqual(self.w.payer.pay(self.w.request(), earlier)['reasons'], ['CLOCK_ROLLBACK'])
+        home = self.w.payer_home
+        for op in (lambda: home.load_identity(earlier), lambda: self.w.payer.reconcile(earlier),
+                   lambda: home.install_policy(self.w.policy, earlier), lambda: self.w.payer.status(earlier),
+                   lambda: home.create_wallet(self.w.adapter, NETWORK, earlier)):
+            with self.assertRaises(AezError) as cm:
+                op()
+            self.assertEqual(cm.exception.code, 'CLOCK_ROLLBACK')
         self.assertEqual(self.w.payer.reconcile(NOW), [])
 
     def test_fees_count_against_the_mandate(self):
@@ -176,13 +192,16 @@ class FlowTests(unittest.TestCase):
         signer = Signer(self.w.payer_home, [Fees(self.w.state)])
         # no limits entry for the fee asset
         self.assertEqual(signer.pay(self.w.request(), NOW)['reasons'], ['FEES_NOT_ALLOWED'])
-        fee_limit = {'network': NETWORK, 'asset': 'aezsim:testnet/fee:token', 'maxPerPayment': '10',
+        # maxPerPayment does not apply to fees (SPEC 3.2)
+        fee_limit = {'network': NETWORK, 'asset': 'aezsim:testnet/fee:token', 'maxPerPayment': '1',
                      'maxPerPeriod': '20', 'periodSeconds': 86400}
         pol = authority.make_policy(policy_fields(
             self.w.payer_id, issued='2026-01-02T00:00:00Z',
             limits=policy_fields(self.w.payer_id)['limits'] + [fee_limit]), self.w.operator)
         self.w.payer_home.install_policy(pol, NOW)
         self.assertEqual(signer.pay(self.w.request(), NOW)['status'], 'paid')
+        pending = [e for e in self.w.payer_home.ledger.read() if e['kind'] == 'pending'][-1]
+        self.assertEqual(pending['maxFee'], {'asset': 'aezsim:testnet/fee:token', 'amount': '7'})
         # a fee paid outside a payment uses up the fee budget: 14 + 7 > 20
         self.w.payer_home.ledger.append({'kind': 'fee', 'network': NETWORK, 'asset': 'aezsim:testnet/fee:token',
                                          'amount': '14', 'tx': 'x'}, NOW)
@@ -215,7 +234,7 @@ class FlowTests(unittest.TestCase):
             r = w.payer.pay(w.request('250'), NOW)
             self.assertEqual(r['status'], 'insufficient-funds')
             fr = r['operatorRequest']
-            self.assertEqual((fr['kind'], fr['amount']), ('funding', '150'))
+            self.assertEqual((fr['kind'], fr['amount']), ('funding', '250'))  # the payment amount
             self.assertIsNone(docs.validate('operator-request', fr))
             self.assertTrue(verify_doc(fr, w.payer_id))
             self.assertEqual(w.payer_home.ledger.read(), [])
@@ -258,7 +277,7 @@ class ApprovalTests(unittest.TestCase):
         entries = self.w.payer_home.ledger.read()
         with self.assertRaises(AezError) as cm:
             authority.check_approval(appr, r['intent'], self.w.payer_home.load_identity(), entries, NOW)
-        self.assertEqual(cm.exception.code, 'APPROVAL_USED')
+        self.assertEqual(cm.exception.code, 'APPROVAL_REUSED')
 
     def test_bad_approvals(self):
         req = self.w.request('100')
@@ -282,6 +301,18 @@ class ApprovalTests(unittest.TestCase):
         self.assertEqual(r['status'], 'denied')
         out = self.w.payer.pay(req, NOW, intent=r['intent'], approval=self.w.approve(r['intent']))
         self.assertEqual(out['status'], 'denied')
+
+    def test_operator_tool_verifies_requests(self):
+        r = self.w.payer.pay(self.w.request('100'), NOW)
+        op = r['operatorRequest']
+        self.assertEqual(authority.intent_for_approval(op), r['intent'])
+        intruder = Seed(os.urandom(32))
+        cases = {'INVALID_OPERATOR_REQUEST': dict(op, reasons=['NONE']),  # altered after signing
+                 'INVALID_INTENT': sign_doc(dict(r['intent'], amount='1'), intruder)}
+        for code, obj in cases.items():
+            with self.assertRaises(AezError) as cm:
+                authority.intent_for_approval(obj)
+            self.assertEqual(cm.exception.code, code)
 
     def test_both_approval_reasons(self):
         r = self.w.payer.pay(self.w.request('600'), NOW)
@@ -362,7 +393,8 @@ class VerificationTests(unittest.TestCase):
         self.assertTrue(out['ok'], out)
         self.assertFalse(out['identified'])  # aezsim payments are anonymous (SPEC 4.2)
         entry = self.w.payee_home.ledger.read()[-1]
-        self.assertEqual((entry['kind'], entry['bound'], entry['reference']), ('received', False, rc['request']))
+        self.assertEqual((entry['kind'], entry['network'], entry['bound'], entry['reference']),
+                         ('received', NETWORK, False, rc['request']))
 
     def test_payee_settled_receipt_without_tx(self):
         req, rc = self._paid()

@@ -2,7 +2,7 @@
 
 License: CC0 1.0. Each test states what must hold. Tests marked **[auto]** are automated in the reference implementation (`ref/test/`). Tests marked **[manual]** need people, agents, or machines outside a test suite.
 
-No test uses real funds. All automated tests run on the simulated network `aezsim:testnet` (and a second simulated network, `aezmem:testnet`).
+No test uses real funds. All automated tests run on the simulated network `aezsim:testnet` (and `aezmem:testnet`, a second simulated network of the reference implementation's tests only, with a different address format and storage).
 
 ## A1. Creator Disappearance Test
 

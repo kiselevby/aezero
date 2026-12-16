@@ -47,12 +47,12 @@ def limit_for(policy, network, asset):
     return None
 
 
-def evaluate(identity, policy, intent, ledger_entries, now, is_testnet, isolated=False):
+def evaluate(identity, policy, intent, ledger_entries, now, is_testnet, isolated):
     """Return (decision, reasons). The first failing check decides.
 
     identity: the agent's (already verified) identity document.
     is_testnet: callable(network) -> bool; unknown networks MUST be treated as mainnet.
-    isolated: True only when the signer verified its isolation (SPEC 3.6).
+    isolated: True only when the signer verified its isolation (SPEC 3.3 input, 3.6).
     """
     # 0. intent signature valid for identity id, and agent == id
     ident_id = identity.get('id') if isinstance(identity, dict) else None
@@ -92,22 +92,23 @@ def evaluate(identity, policy, intent, ledger_entries, now, is_testnet, isolated
     return ALLOW, []
 
 
-def fees_allowed(policy, ledger_entries, now, network, max_fee, payment=None):
-    """SPEC 3.2: an action that may pay a fee needs a limits entry for the fee's asset, and the
-    maximum fee must fit in it: within maxPerPayment, and within maxPerPeriod together with the
-    period's spending (plus the payment itself when it is in the same asset).
+def fees_allowed(policy, identity, ledger_entries, now, network, max_fee, payment=None):
+    """SPEC 3.2. An action whose maximum fee is above zero needs a valid mandate, the network in
+    `networks`, a limits entry for (network, fee asset), and
+    spent + maxFee (+ the payment amount when it is in the fee's asset) <= maxPerPeriod.
+    maxPerPayment and approvalAbove do not apply to fees.
 
     max_fee: {asset, amount} or None. payment: (asset, amount) of the action, if any.
     """
     if max_fee is None or int(max_fee['amount']) == 0:
         return True
+    if not policy_is_valid(policy, identity, now) or network not in policy['networks']:
+        return False
     limit = limit_for(policy, network, max_fee['asset'])
     if limit is None:
         return False
-    fee = int(max_fee['amount'])
-    if fee > int(limit['maxPerPayment']):
-        return False
-    total = fee + period_spent(ledger_entries, network, max_fee['asset'], now, limit['periodSeconds'])
+    total = int(max_fee['amount']) + period_spent(ledger_entries, network, max_fee['asset'], now,
+                                                  limit['periodSeconds'])
     if payment is not None and payment[0] == max_fee['asset']:
         total += int(payment[1])
     return total <= int(limit['maxPerPeriod'])
@@ -125,7 +126,7 @@ def check_approval(approval, intent, identity, ledger_entries, now):
     if is_expired(approval['expires'], now):
         raise AezError('APPROVAL_EXPIRED')
     if approval_used(ledger_entries, digest(approval)):
-        raise AezError('APPROVAL_USED')
+        raise AezError('APPROVAL_REUSED')
 
 
 def operator_request(kind, agent, now, sign, **fields):
@@ -137,6 +138,24 @@ def operator_request(kind, agent, now, sign, **fields):
     if docs.validate('operator-request', doc) is not None:
         raise AezError('INVALID_OPERATOR_REQUEST')
     return doc
+
+
+def intent_for_approval(obj):
+    """What an operator tool may sign an approval for (SPEC 3.4): an intent signed by its
+    `agent`, or an `approval` operator request whose signature and intent are both by `agent`.
+    Raises INVALID_OPERATOR_REQUEST or INVALID_INTENT."""
+    if isinstance(obj, dict) and obj.get('type') == 'aezero/operator-request':
+        if docs.validate('operator-request', obj) is not None or obj['kind'] != 'approval' \
+                or not verify_doc(obj, obj['agent']):
+            raise AezError('INVALID_OPERATOR_REQUEST')
+        intent = obj['intent']
+        if intent['agent'] != obj['agent']:
+            raise AezError('INVALID_INTENT')
+    else:
+        intent = obj
+    if docs.validate('intent', intent) is not None or not verify_doc(intent, intent['agent']):
+        raise AezError('INVALID_INTENT')
+    return intent
 
 
 def make_policy(fields, operator_seed):

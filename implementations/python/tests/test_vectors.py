@@ -10,11 +10,6 @@ from aezero_py.errors import AezError
 from aezero_py.timeutil import parse_time
 from aezero_py.untrusted import check_request_format
 
-# Signature-check entries that this implementation already rejects while parsing, because
-# schemas.json constrains the field itself (see SPEC_ISSUES.md, draft 0.3).
-REJECTED_AT_PARSE = {'signature with padding'}
-
-
 def parse_stage(entry):
     """Parse a negative entry as untrusted input of its declared type (SPEC 1.1, schemas.json)."""
     kind = entry['type'][len('aezero/'):]
@@ -35,10 +30,9 @@ def signature_stage(entry, doc):
 class VectorTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # vectors.json is a test file, not a document: its `negative` entries deliberately hold
-        # values outside the value space (for example 1.5), so it is read with a lenient parser.
+        # the whole file is valid under section 1: negative cases are raw JSON text
         with open(VECTORS, 'rb') as f:
-            cls.v = json.loads(f.read())
+            cls.v = parse_json(f.read())
         cls.seeds = {n: Seed.from_hex(k['seedHex']) for n, k in cls.v['keys'].items()}
 
     def test_seed_derivation(self):
@@ -97,10 +91,6 @@ class VectorTests(unittest.TestCase):
                         parse_stage(entry)
                     continue
                 self.assertEqual(entry['check'], 'signature')
-                if entry['name'] in REJECTED_AT_PARSE:
-                    with self.assertRaises(AezError):
-                        parse_stage(entry)
-                    continue
                 doc = parse_stage(entry)  # well-formed: only the signature is wrong
                 with self.assertRaises(AezError):
                     signature_stage(entry, doc)
@@ -115,13 +105,21 @@ class LedgerTests(unittest.TestCase):
             {'at': '2026-01-09T00:00:00Z', 'kind': 'issued', 'request': req},
             {'at': '2026-01-09T00:00:01Z', 'kind': 'payment', 'fee': {'asset': 'native', 'amount': '3'},
              'intent': {'network': 'n:1', 'asset': 'n:1/erc20:0xa', 'amount': '100'}},
-            {'at': '2026-01-09T00:00:02Z', 'kind': 'received', 'request': digest(req), 'tx': 't',
+            {'at': '2026-01-09T00:00:02Z', 'kind': 'received', 'network': 'n:1', 'request': digest(req), 'tx': 't',
              'fee': {'asset': 'native', 'amount': '5'}},
+            {'at': '2026-01-09T00:00:02Z', 'kind': 'pending', 'maxFee': {'asset': 'native', 'amount': '9'},
+             'intent': {'id': 'P', 'network': 'n:1', 'asset': 'n:1/erc20:0xa', 'amount': '40'}},
+            {'at': '2026-01-09T00:00:02Z', 'kind': 'pending', 'maxFee': {'asset': 'native', 'amount': '100'},
+             'intent': {'id': 'Q', 'network': 'n:1', 'asset': 'n:1/erc20:0xa', 'amount': '1000'}},
+            # resolution follows ledger order, not `at`: this later entry resolves Q although dated earlier
+            {'at': '2026-01-09T00:00:00Z', 'kind': 'aborted', 'intent': {'id': 'Q'}, 'reason': 'x'},
             {'at': '2026-01-09T00:00:03Z', 'kind': 'contribution', 'amount': '1000'},  # unknown kind
         ]
         now = parse_time('2026-01-09T12:00:00Z')
-        self.assertEqual(period_spent(entries, 'n:1', 'native', now, 86400), 8)
-        self.assertEqual(period_spent(entries, 'n:1', 'n:1/erc20:0xa', now, 86400), 100)
+        # an `aborted` entry earlier in the ledger does not resolve a later pending entry (P)
+        entries.insert(1, {'at': '2026-01-09T00:00:00Z', 'kind': 'aborted', 'intent': {'id': 'P'}, 'reason': 'x'})
+        self.assertEqual(period_spent(entries, 'n:1', 'native', now, 86400), 3 + 5 + 9)
+        self.assertEqual(period_spent(entries, 'n:1', 'n:1/erc20:0xa', now, 86400), 100 + 40)
 
 
 class CanonicalExtraTests(unittest.TestCase):
@@ -140,7 +138,7 @@ class CanonicalExtraTests(unittest.TestCase):
         with self.assertRaises(AezError):
             canonical(2 ** 53)
         for bad in ('{"a":1.0}', '{"a":1e3}', '{"a":NaN}', '{"a":1,"a":2}', '9007199254740992',
-                    '"\\ud800"', '{"\\udc00":1}'):
+                    '"\\ud800"', '{"\\udc00":1}', '-0', '[1E0]', '{"a":-0}'):
             with self.assertRaises(ValueError):
                 parse_json(bad)
 
@@ -164,9 +162,18 @@ class CanonicalExtraTests(unittest.TestCase):
         if s < 2 ** 256:
             bad = dict(doc, sig=dict(doc['sig'], value=b64u(raw[:32] + s.to_bytes(32, 'little'))))
             self.assertFalse(verify_doc(bad, seed.key_id))
-        # non-canonical public key: y >= p
-        ff = 'aez:ed25519:' + b64u(b'\xff' * 31 + b'\x7f')
-        self.assertFalse(verify_doc(dict(doc, sig=dict(doc['sig'], key=ff)), ff))
+        # non-canonical public key (y >= p) and small-order keys, with either sign bit
+        from aezero_py.crypto import ED25519_P
+        bad_keys = [b'\xff' * 31 + b'\x7f', bytes(32), (1).to_bytes(32, 'little'),
+                    (ED25519_P - 1).to_bytes(32, 'little'),
+                    bytes.fromhex('26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05'),
+                    bytes.fromhex('c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a')]
+        for raw_key in bad_keys + [k[:31] + bytes([k[31] | 0x80]) for k in bad_keys[1:]]:
+            kid = 'aez:ed25519:' + b64u(raw_key)
+            self.assertFalse(verify_doc(dict(doc, sig=dict(doc['sig'], key=kid)), kid))
+        # small-order R
+        small_r = dict(doc, sig=dict(doc['sig'], value=b64u(bytes(32) + raw[32:])))
+        self.assertFalse(verify_doc(small_r, seed.key_id))
 
     def test_bool_is_not_int(self):
         self.assertEqual(canonical([True, False, None, 0]), '[true,false,null,0]')

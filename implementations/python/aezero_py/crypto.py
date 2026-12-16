@@ -69,16 +69,24 @@ class Seed:
     __str__ = __repr__
 
 
-def _canonical_point(raw):
-    """A point encoding is canonical when its y coordinate (low 255 bits) is below p."""
-    return int.from_bytes(raw, 'little') & ((1 << 255) - 1) < ED25519_P
+_SMALL_ORDER = {0, 1, ED25519_P - 1} | {
+    int.from_bytes(bytes.fromhex(h), 'little') for h in (
+        '26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05',
+        'c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a')}
+
+
+def _acceptable_point(raw):
+    """SPEC 1.3: with the sign bit cleared, y must be below p (canonical) and must not be one
+    of the small-order values."""
+    y = int.from_bytes(raw, 'little') & ((1 << 255) - 1)
+    return y < ED25519_P and y not in _SMALL_ORDER
 
 
 def public_from_key_id(kid):
     if not isinstance(kid, str) or not kid.startswith(KEY_PREFIX):
         return None
     raw = b64u_decode(kid[len(KEY_PREFIX):])
-    if raw is None or len(raw) != 32 or not _canonical_point(raw):
+    if raw is None or len(raw) != 32 or not _acceptable_point(raw):
         return None
     return raw
 
@@ -112,9 +120,10 @@ def verify_doc(doc, expected_key):
         val = b64u_decode(sig.get('value'))
         if pub is None or val is None or len(val) != 64:
             return False
-        # SPEC 1.3: reject S >= L (malleable) and a non-canonical R explicitly,
-        # whatever the underlying library does
-        if int.from_bytes(val[32:], 'little') >= ED25519_L or not _canonical_point(val[:32]):
+        # SPEC 1.3: reject S >= L, and a non-canonical or small-order R (A is checked when the
+        # key identifier is decoded), whatever the underlying library does. OpenSSL then
+        # applies the cofactorless equation.
+        if int.from_bytes(val[32:], 'little') >= ED25519_L or not _acceptable_point(val[:32]):
             return False
         Ed25519PublicKey.from_public_bytes(pub).verify(val, signing_input(doc))
         return True

@@ -83,6 +83,7 @@ const prior = [{ at: '2026-01-09T12:00:00Z', kind: 'payment', intent: { network:
 const pendingOpen = [{ at: '2026-01-09T12:00:00Z', kind: 'pending', intent: { id: 'P1', network: SIM, asset: 'native', amount: '1200' } }];
 const pendingAborted = [...pendingOpen, { at: '2026-01-09T12:01:00Z', kind: 'aborted', intent: { id: 'P1' }, reason: 'NOT_SETTLED' }];
 const feesPaid = [{ at: '2026-01-09T12:00:00Z', kind: 'fee', network: SIM, asset: 'native', amount: '1200', tx: 'x' }];
+const atBoundary = [{ at: '2026-01-09T00:00:00Z', kind: 'payment', intent: { network: SIM, asset: 'native', amount: '1200' } }];
 const outsideWindow = [{ at: '2026-01-08T23:59:59Z', kind: 'payment', intent: { network: SIM, asset: 'native', amount: '1200' } }];
 const mainnetPolicy = signDoc({ ...unsigned.policy[1], mainnet: true }, keys.operator);
 const cases = [
@@ -102,6 +103,7 @@ const cases = [
   ['unresolved pending counts', intent('OOOOOOOOOOOOOOOOOOOOOO', { amount: '400' }), signed.policy, pendingOpen, now],
   ['aborted pending does not count', intent('PPPPPPPPPPPPPPPPPPPPPP', { amount: '400' }), signed.policy, pendingAborted, now],
   ['fees count', intent('QQQQQQQQQQQQQQQQQQQQQQ', { amount: '400' }), signed.policy, feesPaid, now],
+  ['entry exactly periodSeconds old is outside the window', intent('XXXXXXXXXXXXXXXXXXXXXX', { amount: '400' }), signed.policy, atBoundary, now],
   ['window excludes older entries', intent('RRRRRRRRRRRRRRRRRRRRRR', { amount: '400' }), signed.policy, outsideWindow, now],
   ['both approval reasons', intent('SSSSSSSSSSSSSSSSSSSSSS', { amount: '600', payTo: 'aezsim1' + '2'.repeat(40) }), signed.policy, [], now],
   ['mainnet enabled, isolation unverified', intent('TTTTTTTTTTTTTTTTTTTTTT', { network: 'eip155:1', amount: '1' }), mainnetPolicy, [], now, false],

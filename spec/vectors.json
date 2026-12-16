@@ -1301,6 +1301,80 @@
         }
       },
       {
+        "name": "entry exactly periodSeconds old is outside the window",
+        "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "XXXXXXXXXXXXXXXXXXXXXX",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "aezsim:testnet",
+          "asset": "native",
+          "amount": "400",
+          "payTo": "aezsim10000000000000000000000000000000000000000",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "aOg6qZzmtOmhm93QkWbbp6gQWD2XN7Z7GO9c6MmakYZEy35Fvo1FehJEPwe9NGsDeb0HeWP7sMF0nRsxNxFfAg"
+          }
+        },
+        "policy": {
+          "type": "aezero/policy",
+          "v": 1,
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "issued": "2026-01-01T00:00:00Z",
+          "expires": "2026-02-01T00:00:00Z",
+          "mainnet": false,
+          "networks": [
+            "aezsim:testnet",
+            "eip155:1"
+          ],
+          "limits": [
+            {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "maxPerPayment": "1000",
+              "maxPerPeriod": "1500",
+              "periodSeconds": 86400,
+              "approvalAbove": "500"
+            },
+            {
+              "network": "eip155:1",
+              "asset": "native",
+              "maxPerPayment": "1",
+              "maxPerPeriod": "1",
+              "periodSeconds": 86400
+            }
+          ],
+          "payees": [
+            "aezsim10000000000000000000000000000000000000000"
+          ],
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw",
+            "value": "WDen1pWlqqzCOEQiDLl53qbgxHLBZuNcu4wyUroTZr5IyejXxAHUqnO00CkpY1QYDImmWxf6ut6qYf815laMDw"
+          }
+        },
+        "ledger": [
+          {
+            "at": "2026-01-09T00:00:00Z",
+            "kind": "payment",
+            "intent": {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "amount": "1200"
+            }
+          }
+        ],
+        "expected": {
+          "decision": "allow",
+          "reasons": []
+        }
+      },
+      {
         "name": "window excludes older entries",
         "now": "2026-01-10T00:00:00Z",
         "isolated": false,

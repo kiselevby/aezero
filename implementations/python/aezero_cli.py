@@ -79,17 +79,16 @@ def cmd_init(args, now):
 
 
 def cmd_show(args, now):
-    return home_of(args).load_identity()
+    return home_of(args).load_identity(now)
 
 
 def cmd_wallet(args, now):
-    return home_of(args).create_wallet(AezsimAdapter(args.state), NETWORK)
+    return home_of(args).create_wallet(AezsimAdapter(args.state), NETWORK, now)
 
 
 def cmd_set_operator(args, now):
     home = home_of(args)
-    home.set_operator(args.operator)
-    return home.load_identity()
+    return home.set_operator(args.operator, now)
 
 
 def cmd_operator_keygen(args, now):
@@ -128,9 +127,19 @@ def _intent_from(obj):
 
 
 def cmd_operator_approve(args, now):
+    """Operator tool (SPEC 3.4): verify what the agent sent, show the payment, then sign."""
     if parse_time_or_none(args.expires) is None:
         raise CliError('INVALID_TIME')
-    intent = _intent_from(read_json(args.intent))
+    obj = read_json(args.intent)
+    if isinstance(obj, dict) and isinstance(obj.get('operatorRequest'), dict):
+        obj = obj['operatorRequest']  # a whole `pay` result
+    elif isinstance(obj, dict) and obj.get('type') not in ('aezero/intent', 'aezero/operator-request') \
+            and isinstance(obj.get('intent'), dict):
+        obj = obj['intent']
+    intent = authority.intent_for_approval(obj)
+    # stdout carries only the approval document; the operator sees the payment on stderr
+    sys.stderr.write('approving: %s %s on %s to %s\n' % (intent['amount'], intent['asset'],
+                                                          intent['network'], intent['payTo']))
     return authority.make_approval(intent, args.expires, read_seed(args.key))
 
 
@@ -184,7 +193,7 @@ def cmd_reconcile(args, now):
 
 
 def cmd_status(args, now):
-    return signer(args, args.state).status()
+    return signer(args, args.state).status(now)
 
 
 def cmd_mandate_request(args, now):

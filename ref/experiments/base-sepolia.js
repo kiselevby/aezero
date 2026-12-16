@@ -40,6 +40,9 @@ import * as evm from '../net/evm.js';
 
 const USDC = usdcAsset(BASE_SEPOLIA);
 const usdc = (s) => String(Math.round(Number(s) * 1e6));
+// Period limits of the test mandates are used up by earlier runs within their period. The
+// operator may scale them for a repeated run (test assets only): AEZERO_EXPERIMENT_LIMIT_SCALE.
+const SCALE = Number(process.env.AEZERO_EXPERIMENT_LIMIT_SCALE ?? 1);
 export const NEEDS = { customerUsdc: 1_500_000n, customerEth: 200_000_000_000_000n }; // 1.5 USDC, 0.0002 ETH
 const AGENT_GAS = 100_000_000_000_000n; // 0.0001 ETH forwarded to the agent
 
@@ -82,8 +85,8 @@ export function parties({ dir = defaultDir(), adapter, now = () => new Date() })
     return { name, home, operator, identity: signer.identity(), signer, payee, wallet };
   };
   return {
-    customer: make('customer', { maxPerPayment: usdc(1.5), maxPerPeriod: usdc(3), periodSeconds: 86400 }),
-    agent: make('agent', { maxPerPayment: usdc(0.5), maxPerPeriod: usdc(1), periodSeconds: 86400 }),
+    customer: make('customer', { maxPerPayment: usdc(1.5), maxPerPeriod: usdc(3 * SCALE), periodSeconds: 86400 }),
+    agent: make('agent', { maxPerPayment: usdc(0.5), maxPerPeriod: usdc(1 * SCALE), periodSeconds: 86400 }),
     provider: make('provider'),
     project: make('project'),
   };
@@ -219,7 +222,7 @@ export function runBaseLifecycle({ dir = defaultDir(), rpc = process.env.AEZERO_
   agent.home.writeJson('contribution-policy.json', createContributionPolicy(agent.operator, {
     agent: agent.identity.id, issued: new Date(Date.now() - 86400000).toISOString().replace(/\.\d+Z$/, 'Z'),
     expires: new Date(Date.now() + 30 * 86400000).toISOString().replace(/\.\d+Z$/, 'Z'),
-    rules: [{ project: draft.project, network: draft.network, asset: draft.asset, payTo: draft.payTo, basisPoints: draft.suggestedBasisPoints, minAmount: '1', maxPerPeriod: usdc(0.1), periodSeconds: 2592000 }],
+    rules: [{ project: draft.project, network: draft.network, asset: draft.asset, payTo: draft.payTo, basisPoints: draft.suggestedBasisPoints, minAmount: '1', maxPerPeriod: usdc(0.1 * SCALE), periodSeconds: 2592000 }],
   }));
   const [contribution] = contribute({ signer: agent.signer, income: { request: offer, tx: settled.tx } });
   step('contributed', { status: contribution?.status, reason: contribution?.reason, reasons: contribution?.reasons, amount: contribution?.record?.request.amount, tx: contribution?.record?.settlement.tx });

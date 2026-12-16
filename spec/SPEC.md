@@ -234,21 +234,21 @@ The signer keeps an append-only ledger. Each entry is a JSON object `{ "at": <ti
 
 | Kind | Fields | Written |
 |---|---|---|
-| `pending` | `intent`, and `authorization` for payee-settled payments | before value can leave (4.4) |
+| `pending` | `intent`, `maxFee` (or null), and `authorization` for payee-settled payments | before value can leave (4.4) |
 | `payment` | `intent`, `receipt`, `fee` | the transfer settled |
 | `aborted` | `intent` (an object holding only `id`), `reason` | the transfer certainly did not happen |
 | `approval-used` | `approval` (digest) | an approval was consumed |
 | `fee` | `network`, `asset`, `amount`, `tx` | a fee was paid outside a payment (for example settling a received payment) |
 | `issued` | `request` (the full payment terms) | the agent created payment terms |
 | `settling` | `request` (digest), `reference`, `from` | before the agent submits a received authorization (4.5) |
-| `received` | `request` (digest), `tx`, `reference`, `payer`, `bound`, `fee` | a received payment was accepted |
+| `received` | `network`, `request` (digest), `tx`, `reference`, `payer`, `bound`, `fee` | a received payment was accepted |
 | `settle-aborted` | `request` (digest), `reason` | a received authorization certainly did not settle |
 
 Rules:
 
 - "Later" means later in the ledger's order.
-- A `fee` field is `{ "network", "asset", "amount" }`, or `null` when no fee was paid.
-- A `pending` entry is **unresolved** while no later `payment` or `aborted` entry has the same `intent.id`. Until then it counts as spending, together with its maximum fee.
+- A `fee` field is `{ "asset", "amount" }`, or `null` when no fee was paid. It is on the network of its entry: `intent.network` for `payment`, `network` for `received`.
+- A `pending` entry is **unresolved** while no later `payment` or `aborted` entry has the same `intent.id`. Until then it counts as spending, together with its `maxFee`.
 - **Spending entries** (3.3 step 6) are: `payment` entries, unresolved `pending` entries, and `fee` entries. Fees recorded on `payment` and `received` entries also count.
 - A ledger that cannot be read completely, including a torn last line, MUST cause refusal. It is never treated as an empty history. A missing ledger in an existing state is corruption: deleting it must not reset limits.
 - Implementations MAY add kinds. Unknown kinds do not count as spending.
@@ -281,7 +281,7 @@ Using a mechanism does not by itself prove the properties.
 - its state and code are owned by identities other than the caller and are not writable by the caller;
 - I6 holds.
 
-It reports `isolation: "verified"` or `isolation: "unverified"` with its authority summary, so the agent and the operator can see it. A failed required check (for example the state is writable by the caller) is not a third mode: the signer refuses everything with `INSECURE_STATE`. With `unverified`, the signer MUST refuse every network classified `mainnet`, whatever the mandate says (3.3 step 2). An implementation without isolation is therefore usable only with test assets.
+It reports `isolation: "verified"` or `isolation: "unverified"` with its authority summary, so the agent and the operator can see it. The authority summary is the identity, the operator, the isolation status, and for the installed mandate its validity window and, per `limits` entry, `spentInPeriod` and `remainingInPeriod`. A failed required check (for example the state is writable by the caller) is not a third mode: the signer refuses everything with `INSECURE_STATE`. With `unverified`, the signer MUST refuse every network classified `mainnet`, whatever the mandate says (3.3 step 2). An implementation without isolation is therefore usable only with test assets.
 
 **Residual.** An agent principal with administrator rights over the host defeats every local mechanism. Against that, only enforcement outside the host (for example on-chain) helps.
 
@@ -356,7 +356,7 @@ An unresolved `pending` entry counts as spending and blocks another payment of t
 - not found, and the lookup is final or the adapter proves the transfer can no longer happen (for example an authorization expired unused) → `aborted`;
 - otherwise it stays `pending` for the operator.
 
-The signer refuses without creating a payment. The table lists the codes in the reference order; `INTENT_MISMATCH` is checked before evaluation, `FEES_NOT_ALLOWED` after it, and approval checks after both:
+The signer refuses without creating a payment. The table lists the codes in the reference order; `INTENT_MISMATCH` is checked before evaluation, `FEES_NOT_ALLOWED` after it (so `approval-required` is returned only for a payment whose fee is covered), and approval checks after both:
 
 | Code | Condition |
 |---|---|

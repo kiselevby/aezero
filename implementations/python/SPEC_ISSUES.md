@@ -192,3 +192,47 @@ Section numbers below are those of draft 0.3.
 ### CLI contract (task level)
 
 - **D25 [M] Changed outputs.** `pay` returns `operatorRequest` (kind `approval` or `funding`) instead of `approvalRequest` / `fundingRequest`, and no `header`. `verify` returns the 4.6 codes (`REPLAY` instead of `ALREADY_ACCEPTED`, and so on). `install-policy` now verifies the mandate and may fail with `INVALID_POLICY`, `STALE_MANDATE` or `CLOCK_ROLLBACK`. `operator-approve --intent` accepts an intent, an operator request of kind `approval`, or a whole `pay` result. New commands: `status`, `mandate-request --fields`. All commands and flags used by `interop/run.mjs` are unchanged.
+
+### Draft 0.3, final text: status of D1–D25
+
+The final draft 0.3 text and vectors settle most of the items above. The implementation now follows the text in each case.
+
+- **Resolved by the text:**
+  - D1: every `negative` entry is raw JSON text, and `vectors.json` now loads with the strict parser.
+  - D2: 1.1 states the number rule on the JSON text, `0|-?[1-9][0-9]*`. The parser now also rejects `-0`.
+  - D3: "signature with padding" is now `check: parse`.
+  - D4: the new "same bytes" vector uses the non-canonical key in both `payee` and `sig.key`, so only the decoding rule can reject it.
+  - D5: 1.3 now lists the rules: S >= L, non-canonical A or R, small-order A or R, and the cofactorless equation. All of them are implemented explicitly; OpenSSL's verification is cofactorless.
+  - D6: Appendix C now names the two rules that change what is accepted.
+  - D7: isolation is a listed evaluation input, and `evaluate()` now requires it.
+  - D8: a mandate that is not current is now `INVALID_POLICY`; `STALE_MANDATE` means only "not later than the installed one, expired or not".
+  - D9: 3.2 gives the fee rule. It needs a valid mandate and the network in `networks`, and the check is spent + maxFee (+ the payment amount when in the same asset) <= maxPerPeriod. `maxPerPayment` and `approvalAbove` do not apply to fees. An unresolved `pending` entry also counts its maximum fee (3.5).
+  - D10: a `fee` field is `{asset, amount}` or null, on the network of its entry: `intent.network` for `payment`, and the new `network` field for `received`, which this implementation now writes. A `received` entry with a fee but no valid `network` makes the ledger unreadable.
+  - D12: `CLOCK_ROLLBACK` applies to every operation that reads or writes state. That includes `show`, `wallet`, `set-operator`, `install-policy`, `status` and `reconcile`. The library uses the system clock when no time is passed.
+  - D13: `INTENT_MISMATCH` is checked before evaluation, `FEES_NOT_ALLOWED` after it, and the approval checks after both. `APPROVAL_USED` is renamed `APPROVAL_REUSED`.
+  - D14: `draft` excludes `type`, `v` and `sig`; `draft.agent` equals `agent` when present.
+  - D16: `funding.amount` is the payment amount; it was the shortfall before.
+  - D17: the codes and their order are informative, and the table gives the reference order.
+  - D19: isolation is reported with the authority summary (but see D29).
+  - D20: 4.6 step 3 requires `settlement.tx`.
+  - D23: ACCEPTANCE A5 now names `extensions.aezero.info.request`.
+- **Partly resolved:**
+  - D15: operator tools must now verify the request signature and the intent signature by `agent`. `operator-approve` does both (see `authority.intent_for_approval`). `reasons` is still free text.
+  - D18: 3.6 now says a failed required check means refusing everything with `INSECURE_STATE`. The checks themselves are still implementation-defined, and mine are unchanged.
+- **Still open:** D11 (no vector at the exact `now − periodSeconds` boundary), D21, D22, D24, and item 23 (ACCEPTANCE still mentions `aezmem:testnet`).
+
+### New issues in the final text
+
+- **D26 [M] §3.5 Where a `pending` entry keeps its maximum fee.** 3.5 says an unresolved `pending` entry counts "together with its maximum fee". The table gives `pending` only `intent` (and `authorization`), so there is no field for it. Chosen: `pending` entries carry `maxFee`, either `{asset, amount}` (on `intent.network`, like a `payment` fee) or null, and it counts only while the entry is unresolved. Once resolved, the fee recorded on the `payment` entry counts instead. Another implementation's ledger without `maxFee` simply counts no fee, but ledgers are not exchanged anyway.
+- **D27 [M] §3.4 What the operator tool must show, and to whom the agent belongs.** "MUST show the operator the intent's network, asset, amount and payTo before signing" does not fit a CLI whose stdout must be the approval document. Adding fields to the approval would put them under the signature. Chosen: the summary goes to stderr. Also, the tool verifies the intent against its own `agent` field, but nothing checks that this agent is one the operator actually operates. The spec could require the operator tool to keep, or be given, the list of agent identities that name this operator.
+- **D28 [L] §4.4 Asking for approval when fees would be refused.** The text puts `FEES_NOT_ALLOWED` after evaluation and the approval checks after both. It does not say where the *approval request* (an `approval-required` result without an approval) goes. Chosen: check fees first, so the operator is never asked to approve a payment that would then be refused for fees.
+- **D29 [L] §3.6 "Authority summary" is not defined.** Chosen: `status` returns `identity`, `operator`, `isolation`, `mandate` (`issued`, `expires`, `mainnet`, `networks`, `limits`, `payees`, `valid`, or null) and `networks` (each wallet's network with its classification).
+- **D30 [L] §1.3 A cofactorless library is assumed but not checkable.** The text fixes the equation. An implementation cannot easily check what its library does. With the small-order and canonical checks in place, cofactored and cofactorless verification still differ for signatures with a mixed-order R or A component (torsion added to a valid point), and no vector covers that case. Suggest a vector for it, as in the ZIP-215 test set.
+
+### CLI contract, final text
+
+- `pay` with insufficient funds: the `funding` operator request's `amount` is now the payment amount.
+- `operator-approve --intent` accepts an intent, an operator request of kind `approval`, or a whole `pay` result. It verifies the signatures first and fails with `INVALID_OPERATOR_REQUEST` or `INVALID_INTENT`. It prints the payment summary on stderr.
+- `status` returns the authority summary of D29.
+- A mandate that is not current is refused by `install-policy` with `INVALID_POLICY`.
+- All commands and flags used by `interop/run.mjs` are unchanged.

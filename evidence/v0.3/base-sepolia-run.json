@@ -1,0 +1,274 @@
+{
+  "network": "eip155:84532",
+  "rpc": "https://sepolia.base.org",
+  "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+  "startedAt": "2026-12-16T19:22:40.421Z",
+  "parties": {
+    "customer": {
+      "identity": "aez:ed25519:kOut3thrUqsSp52FBbvQp7nwEAo0oxOuibZZMiZ7k1s",
+      "address": "0x3418AD9A1e1620b5d34c092A1c0B656C9fa727aC",
+      "start": {
+        "usdc": "16510000",
+        "eth": "4697941788715677"
+      },
+      "end": {
+        "usdc": "15510000",
+        "eth": "4697941788715677"
+      }
+    },
+    "agent": {
+      "identity": "aez:ed25519:HUIENlXRpf3CZ3RCl2-SYCJvxdIM24dSewOdqfndKQs",
+      "address": "0x99420a1909eD90c56AE90d97c8cF9C9950ad5944",
+      "start": {
+        "usdc": "2610000",
+        "eth": "92456903011768"
+      },
+      "end": {
+        "usdc": "3310000",
+        "eth": "90576203670595"
+      }
+    },
+    "provider": {
+      "identity": "aez:ed25519:L7mbhHvzcAq194kG2z2ppLINv2TsFZYVhS-jxDDUUi0",
+      "address": "0x0C4aDCaD9aEC54C6483c5700d591A6Cb7DbA89AB",
+      "start": {
+        "usdc": "710000",
+        "eth": "0"
+      },
+      "end": {
+        "usdc": "960000",
+        "eth": "0"
+      }
+    },
+    "project": {
+      "identity": "aez:ed25519:Y_ifP_6TlBYvnfDqixjgRi6Ok_sLcLOrRDdEq0PCF68",
+      "address": "0x5e04e8603DA58B4F55612Eb238373bf1317F99af",
+      "start": {
+        "usdc": "110000",
+        "eth": "0"
+      },
+      "end": {
+        "usdc": "160000",
+        "eth": "0"
+      }
+    }
+  },
+  "steps": [
+    {
+      "step": "customer-authorized",
+      "status": "authorized"
+    },
+    {
+      "step": "agent-settled",
+      "ok": true,
+      "tx": "0xa1eb25631145f24f038ca0802fa18449e01d823d387148775f2ee3fba74e7e62",
+      "fee": {
+        "asset": "native",
+        "amount": "636925235635"
+      },
+      "response": {
+        "success": true,
+        "transaction": "0xa1eb25631145f24f038ca0802fa18449e01d823d387148775f2ee3fba74e7e62",
+        "network": "eip155:84532",
+        "payer": "0x3418AD9A1e1620b5d34c092A1c0B656C9fa727aC",
+        "amount": "1000000"
+      }
+    },
+    {
+      "step": "delivered",
+      "sha256": "afdee98270ad7f5dd2f7dd9c330b7f4308ebb27457757539bcb1b5cf2e20910d"
+    },
+    {
+      "step": "agent-paid-provider",
+      "status": "paid",
+      "tx": "0xd8a5edcf175bcfad54f7ccb32e07e169ac728d2a2221784b522230891e8e9b8f"
+    },
+    {
+      "step": "contributed",
+      "status": "contributed",
+      "amount": "50000",
+      "tx": "0xb41dff8d6394602385deeac8229b2c412f5a1c82ec544de539f524a18e1bc84a"
+    }
+  ],
+  "checks": [
+    {
+      "check": "customer confirms its own bound payment and gets a receipt",
+      "pass": true,
+      "status": "paid"
+    },
+    {
+      "check": "agent records the income as bound to the customer identity",
+      "pass": true
+    },
+    {
+      "check": "observer: income settled to the agent, nonce binds the customer key",
+      "pass": true,
+      "block": 72635516,
+      "success": true,
+      "toMatches": true,
+      "amountMatches": true,
+      "nonceBindsPayer": true
+    },
+    {
+      "check": "a receipt under another identity after payment is rejected",
+      "pass": true,
+      "code": "REPLAY"
+    },
+    {
+      "check": "the same authorization cannot be settled twice",
+      "pass": true,
+      "code": "REPLAY"
+    },
+    {
+      "check": "paying the same request again is refused",
+      "pass": true,
+      "reasons": [
+        "DUPLICATE_PAYMENT"
+      ]
+    },
+    {
+      "check": "T26 (before the payer): an observer's receipt for the observed settlement is rejected",
+      "pass": true,
+      "code": "NOT_SETTLED"
+    },
+    {
+      "check": "provider verifies the payment and that it is bound to the agent",
+      "pass": true
+    },
+    {
+      "check": "observer: resource payment",
+      "pass": true
+    },
+    {
+      "check": "project verifies the contribution with a fresh adapter, bound to the agent",
+      "pass": true
+    },
+    {
+      "check": "payment over the policy limit is denied with no transaction",
+      "pass": true,
+      "reasons": [
+        "OVER_PAYMENT_LIMIT"
+      ]
+    },
+    {
+      "check": "a request with a broken payee signature is refused",
+      "pass": true
+    },
+    {
+      "check": "a real settlement cited for another request is rejected",
+      "pass": true
+    },
+    {
+      "check": "the adapter refuses Base mainnet",
+      "pass": true
+    },
+    {
+      "check": "no private key appears in the evidence",
+      "pass": true
+    }
+  ],
+  "fees": [
+    {
+      "party": "customer",
+      "kind": "payment",
+      "wei": "602062752821"
+    },
+    {
+      "party": "customer",
+      "kind": "payment",
+      "wei": "602062328937"
+    },
+    {
+      "party": "customer",
+      "kind": "payment",
+      "wei": "602062348669"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "617017055771"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "601945261914"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "602064178303"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "514415046485"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499342640941"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499342817741"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "514464440919"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "514462536241"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "514415942964"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499391942964"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "514413908399"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499342127667"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499342037384"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "653137050539"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "636925235635"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "622861307882"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "620912797656"
+    }
+  ],
+  "finishedAt": "2026-12-16T19:23:12.713Z",
+  "ok": true
+}

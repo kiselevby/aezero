@@ -1,0 +1,7 @@
+ok   A: official @x402/fetch client -> AEZERO payee (no facilitator)
+ok   B: AEZERO client -> official @x402/express server (SDK facilitator)
+ok   C: AEZERO client -> AEZERO payee over HTTP, bound to the payer identity
+ok   D: the AEZERO payee rejects a replayed official-client PAYMENT-SIGNATURE
+ok   E: the operator policy applies to an official SDK server: over-limit price is refused before signing
+
+5/5 passed

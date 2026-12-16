@@ -153,7 +153,7 @@ A reviewer that did not write the code reviewed it adversarially and reproduced 
 |---|---|---|---|
 | 1 | Medium | Stellar: a malformed payee address left the payment "unresolved" forever. That locked the whole period budget although nothing was sent | Fixed: every error before submission means "not sent"; amount and fee are range-checked |
 | 2 | Medium | Stellar: after an ambiguous submission, a node catching up between two reads could make an applied transaction look absent. The same request could then be paid twice | Fixed: the payment counts as not sent only if, on two consecutive polls, a ledger closed after the time bound and the account's sequence number shows the transaction was never used |
-| 3 | Medium (protocol) | Receipts are bearer claims: anyone who sees a settlement on the network can present a receipt for it first | **Open by design.** Documented in SPEC §6.4 and T26: payees deliver only over the channel that received the request |
+| 3 | Medium (protocol) | Receipts are bearer claims: anyone who sees a settlement on the network can present a receipt for it first | **Open by design.** Documented in SPEC §6.4 and T26: payees deliver only over the channel that received the request. **0.2.0-beta (unreleased):** closed for payer-binding adapters (SPEC §4.3, Base Sepolia USDC); still open for the others |
 | 4 | Low | An unreadable lock file made every operation spin at full CPU instead of timing out | Fixed |
 | 5 | Low | Moving the system clock back freed spent budget; undatable ledger entries were skipped | Fixed: future-dated entries count; undatable entries fail closed |
 | 6 | Low | A junk approval passed on an allowed payment left a stuck pending entry | Fixed: approvals are consulted only when required |

@@ -1,0 +1,39 @@
+{
+  "description": "Vectors for the EVM payer binding (SPEC 4.4) and the USDC EIP-3009 authorization digest on Base Sepolia. Informative; they apply only to EVM adapters.",
+  "binding": [
+    {
+      "requestDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "payer": "aez:ed25519:iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "nonce": "0x01d42c4740d04ea6196c0585634b179ab2e2a8dcd3c4bd0d2034decd4148f969"
+    },
+    {
+      "requestDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+      "payer": "aez:ed25519:gTl3Dqh9F19Wo1Rmw0x-zMuNipG07jeiXfYPW4_Js5Q",
+      "nonce": "0xaa77915c036577dc2c24c626f1f9c52d6fc842f00ec5fa49e7deebc07c2c5748"
+    },
+    {
+      "requestDigest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+      "payer": "aez:ed25519:iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w",
+      "nonce": "0x9605946ac4afc6c64ec9d3bbb32785cb34b5a8bb4fec36e0202ca401f15efb20"
+    }
+  ],
+  "authorization": {
+    "domain": {
+      "name": "USDC",
+      "version": "2",
+      "chainId": 84532,
+      "verifyingContract": "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+    },
+    "secretKeyHex": "0x0707070707070707070707070707070707070707070707070707070707070707",
+    "authorization": {
+      "from": "0x4a62316623ad457F02cDC5D997deD67a383EC569",
+      "to": "0x000000000000000000000000000000000000dEaD",
+      "value": "10000",
+      "validAfter": "0",
+      "validBefore": "1800000000",
+      "nonce": "0x01d42c4740d04ea6196c0585634b179ab2e2a8dcd3c4bd0d2034decd4148f969"
+    },
+    "digest": "0xf4fb50b6d57657f408a934148261d7f814695c5d9809ecfcff6239fc3fe8c1fb",
+    "signature": "0xb1a64892dc6588ebba72a51cbdc5e6158ad40d1222c27e68a56f6cec5dfb2626157d3c3c898818470d4fd27c23a33d45ec55638f926052eca5a66e26976ecf901b"
+  }
+}

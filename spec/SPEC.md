@@ -1,6 +1,6 @@
 # AEZERO Protocol Specification
 
-Version: `aezero/1` (draft 0.1)
+Version: `aezero/1` (draft 0.2; Appendix B lists the changes from draft 0.1)
 Status: draft. Breaking changes are possible until a version is marked final.
 License: CC0 1.0 (see `LICENSE.md` in this directory).
 
@@ -216,15 +216,34 @@ An adapter for network N MUST:
 | Requirement | Meaning |
 |---|---|
 | Classify N | Declare N as `testnet` or `mainnet`. Unknown classification is treated as `mainnet`. |
-| Bind the reference | Every transfer carries the payment request digest as a reference that anyone can read back from the network (for example a memo, note, or data field). |
+| Bind the reference | Every transfer carries a reference that anyone can read back from the network (for example a memo, note, data field, or authorization nonce). The reference is the payment request digest, or the payer-bound reference of 4.3 if the adapter supports it. |
 | Confirm | Given `{ network, tx }`, return the recipient, asset, amount, and reference as recorded **on the network**, or nothing. |
 | Look up | Given `{ network, reference, from }`, return the settling transaction sent from `from` if one exists. Declare whether "not found" is final (proves no transfer happened) or not. |
 | Report certainty | When a transfer fails, report "not transferred" only if that is certain. Otherwise the outcome is unknown. |
 | Use no fixed provider | The network endpoint (node, RPC) is operator configuration. No adapter may require a specific provider. |
+| Report fees | A settlement reports the network fee paid by whoever submitted it, as `fee: { asset, amount }`, when the network charges one. |
 
 A network that cannot carry a readable reference can only be used with a distinct `payTo` per payment request, and its adapter MUST state this.
 
-### 4.3 Test networks
+### 4.3 Payer-bound references (RECOMMENDED)
+
+An adapter SHOULD bind each transfer to the payer's identity as well as to the request. It then defines a function
+
+```
+reference = bind(requestDigest, payerKey)
+```
+
+that is deterministic, collision resistant, and commits to the 32-byte digest and to the payer's 32-byte Ed25519 public key (1.3). Because the payee recomputes the reference from `receipt.payer` (6.4), only the identity whose key was bound when the transfer was made can present a receipt for it.
+
+For EVM networks with EIP-3009 tokens, the reference is the authorization nonce:
+
+```
+nonce = keccak256( UTF-8("aezero/1 eip3009 nonce") || digest(32 bytes) || payerPublicKey(32 bytes) )
+```
+
+`spec/vectors-evm.json` holds test vectors. An adapter that supports binding MUST say so, and both sides MUST use the same adapter rule for the same network.
+
+### 4.4 Test networks
 
 `aezsim:testnet` is a deterministic, file-based network for testing implementations against each other offline. Appendix A defines it.
 
@@ -369,12 +388,12 @@ Created by the party that wants to be paid:
 1. Validate the request (format, signature if present, not expired).
 2. Choose the network (2.5). It MUST equal `request.network`.
 3. Create and evaluate an intent (5.3).
-4. If allowed, append a `pending` ledger entry for the intent, **then** call the adapter to transfer exactly `amount` of `asset` to `payTo`, with the request digest as reference (4.2).
+4. If allowed, append a `pending` ledger entry for the intent, **then** call the adapter to transfer exactly `amount` of `asset` to `payTo`, with the reference of 4.2 (payer-bound per 4.3 when the adapter supports it).
 5. On success, append a `payment` entry with the intent, settlement, and receipt. If the adapter reports that nothing was transferred, append `aborted`. If the outcome is unknown, leave the entry `pending` and report `unresolved`.
 
 Steps 1 to 5 MUST be atomic with respect to other payments by the same agent: two concurrent payments MUST NOT both pass the period limit check against the same ledger state.
 
-An unresolved `pending` entry counts against period limits (5.3 step 6) and blocks another payment of the same request. It is resolved later by looking up its reference **from the agent's own sending address** (4.2), so that another party's transfer bound to the same request is never mistaken for the agent's own: found → `payment`; not found and the lookup is final → `aborted`; otherwise it stays `pending` for the operator.
+An unresolved `pending` entry counts against period limits (5.3 step 6) and blocks another payment of the same request. It is resolved later by looking up its reference **from the agent's own sending address** (4.2), so that another party's transfer bound to the same request is never mistaken for the agent's own: found → `payment`; not found and the lookup is final, or the adapter proves the transfer can no longer happen (for example its authorization expired unused) → `aborted`; otherwise it stays `pending` for the operator.
 
 Before evaluation, the signer refuses (without creating a payment) with one of these codes. When several apply, the first in the table is reported. Refusal codes are informative: interoperability depends on the refusal itself, not on the code.
 
@@ -395,6 +414,15 @@ Before evaluation, the signer refuses (without creating a payment) with one of t
 | `INTENT_MISMATCH` | a previously approved intent does not match the request |
 
 If the decision allows payment but the wallet balance is too low, the signer returns a funding request (5.5) instead of paying.
+
+#### 6.2.1 Payee-settled payments
+
+Some networks let the payer sign a transfer authorization that anyone can submit (for example EIP-3009 `transferWithAuthorization`). The funds can only go to the authorized recipient, and whoever submits pays the network fee. A signer MAY then pay in two parts:
+
+1. Steps 1 to 3 as above. If allowed, the adapter signs an authorization for exactly `amount` of `asset` to `payTo`, with the reference of 4.2 and a short validity window. The signer appends `pending` with the authorization, and signs a payment proof (6.6). Nothing has moved yet, but the authorization counts against period limits from now on.
+2. The payee submits the authorization (6.6). When the payer learns the transaction id, it confirms the transfer on the network itself, checks that it is its own bound authorization, and only then appends `payment` with a receipt.
+
+If the window closes and the authorization was never used, the lookup proves it can no longer apply and the entry becomes `aborted`.
 
 ### 6.3 Receipt
 
@@ -417,12 +445,15 @@ The payee MUST accept a payment only if all of these hold:
 1. The receipt signature is valid for `payer`.
 2. `receipt.request` equals the digest of a request the payee itself issued, and `settlement.network` equals the request's `network`. Expiry is **not** checked here: `expires` limits when a payer may start paying (6.2), and a payee must not keep a bound, sufficient settlement while rejecting it.
 3. The payee's own adapter confirms on the settlement network that `settlement.tx` transferred at least `amount` of `asset` to `payTo`.
-4. The reference recorded on the network for `settlement.tx` equals `receipt.request`. This binds the transaction to this request and prevents a receipt from citing someone else's payment to the same `payTo`.
+4. The reference recorded on the network for `settlement.tx` equals the reference the payee computes: `bind(receipt.request, receipt.payer)` (4.3) if its adapter binds the payer, otherwise `receipt.request`. This binds the transaction to this request (and payer) and prevents a receipt from citing someone else's payment to the same `payTo`.
 5. Neither this `request` nor this `settlement.tx` has been accepted before.
+6. If the payee's adapter reports that the transaction is not yet final and the payee requires finality, the payee rejects with `NOT_FINAL` and may verify again later.
 
 Verification MUST be atomic with respect to other verifications by the same payee.
 
-**A receipt is a bearer claim.** `receipt.payer` is signed by whoever presents the receipt and is not tied to the sender of the settlement. Anyone who observes the settlement on the network can present a valid receipt for it before the real payer does. A payee MUST therefore deliver only over the channel that received the request (for HTTP, the same connection or a session the payee bound to the request when issuing it), and MUST NOT treat `receipt.payer` as proof of who paid.
+**With a payer-binding adapter (4.3), a receipt is not a bearer claim.** The on-network reference commits to the payer's public key, so step 4 succeeds only for a receipt signed by that key. Someone who observes the settlement cannot present a receipt for it under their own identity, and cannot sign one under the payer's. `receipt.payer` then identifies who paid, as far as the payer's key is under the payer's control.
+
+**Without payer binding, a receipt is a bearer claim.** `receipt.payer` is signed by whoever presents the receipt and is not tied to the sender of the settlement. Anyone who observes the settlement on the network can present a valid receipt for it before the real payer does. A payee using such an adapter MUST deliver only over the channel that received the request (for HTTP, the same connection or a session the payee bound to the request when issuing it), and MUST NOT treat `receipt.payer` as proof of who paid.
 
 A receipt alone is never proof of payment. Only steps 3 and 4 are.
 
@@ -442,6 +473,42 @@ AEZERO-Receipt: <base64url of the canonical receipt>
 
 and the server verifies it as in 6.4.
 
+#### 6.5.1 x402 v2 binding (optional)
+
+A server MAY also speak x402 version 2 with the `exact` scheme on an EVM network with an EIP-3009 token. It answers with status `402` and the standard `PAYMENT-REQUIRED` header (base64 of a JSON `PaymentRequired` object). For AEZERO clients it adds:
+
+- `accepts[i].extra.aezeroRequest`: the digest of its signed `aezero/request`;
+- `extensions.aezero.info`: `{ "protocol": "aezero/1", "request": <the signed request> }`, with a JSON Schema in `extensions.aezero.schema`.
+
+An AEZERO client verifies the signed request, requires it to match the chosen requirement exactly (network, asset, amount, `payTo`), and pays it as a payee-settled payment (6.2.1). The authorization nonce is the payer-bound reference (4.3). It sends the standard `PAYMENT-SIGNATURE` header and adds its payment proof (6.6) as `extensions.aezero.info.proof`. A server without the `aezero` extension is paid the same way: the client describes the requirement as an unsigned request, so the operator's policy (5) still decides, but nothing is bound beyond the nonce.
+
+The server settles the authorization itself (6.6) and answers with the standard `PAYMENT-RESPONSE` header. A server MAY accept payments without a proof, as from any x402 client; it then records them as unbound and MUST NOT treat them as coming from a particular AEZERO identity. No facilitator is required by either side; a server that uses one is making its own choice.
+
+### 6.6 Payment proof and payee settlement
+
+```json
+{
+  "type": "aezero/payment-proof",
+  "v": 1,
+  "request": "sha256:<digest of the payment request>",
+  "payer": "aez:ed25519:...",
+  "network": "eip155:84532",
+  "from": "<payer's address on the network>",
+  "nonce": "<the authorization's reference>",
+  "created": "2026-01-01T00:00:10Z",
+  "sig": { "...": "signed by payer" }
+}
+```
+
+A payee that receives an authorization for one of its requests MUST, before submitting it:
+
+1. verify the proof signature for `payer`, and that `request`, `network`, `from`, and `nonce` match the request and the authorization;
+2. recompute `bind(request, payer)` (4.3) and require it to equal the authorization nonce;
+3. check the authorization offline: valid signature by `from`, recipient equal to `payTo`, value equal to `amount`, and a validity window that is open and leaves time to settle;
+4. check that neither this request nor this nonce has been accepted, and that no settlement of this request is in progress;
+5. append a `settling` ledger entry, **then** submit. If the adapter reports that the authorization can no longer apply, append `settle-aborted`. If the authorization was already used by someone else (for example a front-runner who copied it), the transfer still went to `payTo`: confirm it and accept it.
+6. confirm the settled transfer on the network (6.4 step 3) and append `received` with the fee it paid.
+
 ## 7. Ledger
 
 `ledger.jsonl` is the agent's economic history. Each line is a JSON object `{ "at": <time>, "kind": <string>, ... }`. Defined kinds:
@@ -453,7 +520,11 @@ and the server verifies it as in 6.4.
 | `aborted` | `intent` (an object holding only `id`), `reason` | the transfer certainly did not happen |
 | `approval-used` | `approval` (digest) | an approval was consumed |
 | `issued` | `request` (full document) | a payee created a request |
-| `received` | `request` (digest), `tx`, `receipt` | a payee accepted a payment |
+| `received` | `request` (digest), `tx`, `reference`, `payer`, `bound`, `receipt` or `from` | a payee accepted a payment |
+| `settling` | `request` (digest), `reference`, `from` | before a payee submits an authorization (6.6) |
+| `settle-aborted` | `request` (digest), `reason` | the authorization certainly did not settle |
+
+A `pending` entry for a payee-settled payment also holds the signed `authorization`. `payment` and `received` entries MAY hold `fee: { asset, amount }`, the network fee paid by that party.
 
 `identity` creation writes an empty `ledger.jsonl`. A missing ledger in an existing home is corruption, not an empty history: deleting the file must not reset limits.
 
@@ -481,3 +552,15 @@ A test network for checking implementations against each other without any real 
 - **Confirm / look up:** read `txs` directly. A missing entry is final.
 - **Faucet (tests only):** add to a balance directly.
 - Participants in one test take turns. The file has no locking.
+
+## Appendix B. Changes from draft 0.1
+
+- 4.2: adapters report network fees; the reference may be payer-bound.
+- 4.3 (new): payer-bound references, with an EVM/EIP-3009 rule and vectors in `vectors-evm.json`. The former 4.3 is now 4.4.
+- 6.2.1 (new): payee-settled payments.
+- 6.4: with payer binding, a receipt is no longer a bearer claim (threat T26); optional finality check.
+- 6.5.1 (new): x402 version 2 binding.
+- 6.6 (new): `aezero/payment-proof` and payee settlement.
+- 7: ledger kinds `settling` and `settle-aborted`; fee fields.
+
+Documents, digests, and signatures of draft 0.1 are unchanged. A payee whose adapter binds the payer cannot verify a receipt for an unbound transfer made with an older adapter on the same network, and the reverse.

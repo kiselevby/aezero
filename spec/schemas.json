@@ -556,6 +556,49 @@
           }
         }
       }
+    },
+    "payment-proof": {
+      "type": "object",
+      "required": [
+        "type",
+        "v",
+        "request",
+        "payer",
+        "network",
+        "from",
+        "nonce",
+        "created",
+        "sig"
+      ],
+      "properties": {
+        "type": {
+          "const": "aezero/payment-proof"
+        },
+        "v": {
+          "const": 1
+        },
+        "request": {
+          "$ref": "#/$defs/digest"
+        },
+        "payer": {
+          "$ref": "#/$defs/key"
+        },
+        "network": {
+          "$ref": "#/$defs/network"
+        },
+        "from": {
+          "$ref": "#/$defs/address"
+        },
+        "nonce": {
+          "$ref": "#/$defs/address"
+        },
+        "created": {
+          "$ref": "#/$defs/time"
+        },
+        "sig": {
+          "$ref": "#/$defs/sig"
+        }
+      }
     }
   }
 }

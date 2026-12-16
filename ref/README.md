@@ -1,6 +1,6 @@
 # AEZERO reference implementation
 
-A minimal implementation of `aezero/1` for Node.js ≥ 20, with zero dependencies. It exists to make the specification testable, not to be a product.
+A minimal implementation of `aezero/1` for Node.js ≥ 20. The core (`src/`, `ext/`, `mcp/`) has zero dependencies; the optional EVM adapter in `net/` uses `@noble/curves` and `@noble/hashes`, pinned exactly. It exists to make the specification testable, not to be a product.
 
 ```sh
 npm test               # acceptance tests (no network access, no real funds)
@@ -22,6 +22,8 @@ npm run capsule        # build ../dist/aezero-capsule-<version>.tar (reproducibl
 | `src/cli.js` | Minimal command-line interface |
 | `ext/contribution.js`, `ext/support.js` | Optional: voluntary contributions and `SUPPORT.json` reading |
 | `net/stellar.js`, `net/http-sync.js` | Optional: public Stellar testnet adapter (test assets only; refuses other networks) |
+| `net/base-usdc.js`, `net/evm.js` | Optional: USDC on Base Sepolia via EIP-3009, with payer binding (SPEC §4.3). Refuses Base mainnet. `evm.js` uses `@noble/curves` and `@noble/hashes` |
+| `net/x402.js` | Optional: x402 v2 binding (`exact` scheme) for AEZERO clients and payees (SPEC §6.5.1). No facilitator required |
 | `mcp/server.js` | Optional: local MCP adapter (stdio). See below |
 | `experiments/bootstrap.js` | Economic cycle on a simulated network |
 | `experiments/stellar-testnet.js` | The same cycle on the public Stellar testnet (needs network access) |
@@ -40,6 +42,27 @@ node src/cli.js operator-policy /tmp/operator.key policy-fields.json > $AEZERO_H
 node src/cli.js sim-mint <wallet address> 1000           # test faucet
 node src/cli.js pay request.json                         # a request or a 402 body
 ```
+
+## Base Sepolia USDC and x402 (optional, 0.2.0-beta)
+
+```js
+import { Signer, Payee } from './src/index.js';
+import { createBaseUsdc } from './net/base-usdc.js';
+import { fetchPaid, paymentRequired, settlePayment } from './net/x402.js';
+
+const base = createBaseUsdc({ rpc: 'https://sepolia.base.org', maxFeeWei: 50_000_000_000_000n });
+const signer = new Signer({ home, adapters: [base] });
+signer.createWallet('eip155:84532');            // key stays under secrets/
+const r = fetchPaid({ signer, url });           // pays an x402 server under the operator's policy
+```
+
+- **Payer settles** (`signer.pay(request)`): the payer submits and pays the network fee in test ETH.
+- **Payee settles** (`signer.pay(request, { settle: 'payee' })`, and every x402 payment): the payer only signs; the payee submits with `payee.acceptAuthorization(...)` and pays the fee. The payer needs test USDC only.
+- Fees are capped by `maxFeeWei` (gas and the L1 data fee) and recorded in the ledger.
+- An ambiguous submission stays `pending` until the authorization is either found on the chain or has expired unused; `signer.reconcile()` resolves it.
+- The RPC endpoint is your choice; the public default is rate limited.
+
+Offline tests: `test/base-usdc.test.js`, `test/x402.test.js` (a simulated chain, `test/fake-evm.js`). Interoperability with the official x402 SDK: `interop/x402/`.
 
 ## MCP adapter (optional)
 

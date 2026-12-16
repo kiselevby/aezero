@@ -43,7 +43,7 @@ Every rule below follows from that goal.
 | Path | Content | License |
 |---|---|---|
 | `spec/` | Specification, threat model, acceptance criteria, agent skill, test vectors | CC0 1.0 |
-| `ref/` | Minimal reference implementation (Node.js, zero dependencies) | Apache-2.0 |
+| `ref/` | Minimal reference implementation (Node.js; zero-dependency core) | Apache-2.0 |
 | `implementations/`, `interop/`, `release/` | Further implementations, cross-implementation tests, release tooling | Apache-2.0 |
 | `evidence/`, `VALIDATION.md` | Test-network records and the validation report | CC0 1.0 |
 | `notes/` | Working notes; not part of the protocol or any release | — |

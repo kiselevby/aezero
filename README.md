@@ -59,9 +59,9 @@ AEZERO's HTTP 402 binding is compatible with the x402 `extensions` object; it is
 - [`spec/DISTRIBUTION.md`](spec/DISTRIBUTION.md): capsule format, verification, and protocol discovery
 - [`spec/SECURITY_REVIEW.md`](spec/SECURITY_REVIEW.md): checklist for independent reviewers
 - [`spec/ext/CONTRIBUTION.md`](spec/ext/CONTRIBUTION.md), [`spec/ext/SUPPORT.md`](spec/ext/SUPPORT.md): optional extensions for voluntary support of open-source projects
-- [`ref/`](ref/): minimal reference implementation (Node.js ≥ 20, zero dependencies) with a CLI, a library API, and an optional local MCP adapter (`ref/mcp/`), optional extensions (`ref/ext/`), an optional Stellar testnet adapter (`ref/net/`), and experiments (`ref/experiments/`)
+- [`ref/`](ref/): minimal reference implementation (Node.js ≥ 20; the core has zero dependencies) with a CLI, a library API, and an optional local MCP adapter (`ref/mcp/`), optional extensions (`ref/ext/`), optional Stellar testnet and Base Sepolia USDC adapters and an optional x402 binding (`ref/net/`), and experiments (`ref/experiments/`)
 - [`implementations/`](implementations/): two further implementations (Python, Swift), each written from the specification alone
-- [`interop/`](interop/): cross-implementation test harness
+- [`interop/`](interop/): cross-implementation test harness, and a development-only harness against the official x402 SDK (`interop/x402/`)
 - [`evidence/`](evidence/): recorded results of the public test network run
 - [`SECURITY.md`](SECURITY.md): security boundary, known limitations, reporting
 - [`release/`](release/): publication sequence and checklist, provenance and support templates, blind discovery test plan, artifact build script
@@ -72,6 +72,8 @@ AEZERO's HTTP 402 binding is compatible with the x402 `extensions` object; it is
 > **Experimental release candidate. Test networks only. Not audited. Never use with real funds.** No adapter for any main network is included, and the shipped adapters refuse main networks.
 >
 > **Known limitation:** receipts are bearer claims. Anyone who observes a settlement can present a receipt for it first. Payees must deliver only over the channel that received the request. This mitigates the problem but does not solve it. See [`SECURITY.md`](SECURITY.md).
+>
+> **In development (0.2.0-beta, unreleased, Base Sepolia only):** an optional USDC adapter binds each payment to the payer's identity key, which closes the limitation above for payments made through it. Other adapters keep the limitation.
 
 Implemented networks: two simulated test networks and the public Stellar test network (optional adapter, test assets only). See [`VALIDATION.md`](VALIDATION.md).
 

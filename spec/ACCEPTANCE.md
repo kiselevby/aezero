@@ -16,7 +16,7 @@ No test uses real funds. All automated tests run on the simulated network `aezsi
 
 **Goal:** no catalog, registry, package repository, or search engine is required.
 
-- [auto] The reference implementation has zero runtime and zero development dependencies.
+- [auto] The reference implementation's core (`src/`, `ext/`, `mcp/`) has zero runtime and zero development dependencies. Optional network adapters may use only exactly pinned, audited libraries with lockfile integrity; in 0.2.0-beta that is `@noble/curves` and `@noble/hashes` 2.5.0, for the EVM adapter only.
 - [auto] A clean agent can go from a raw HTTP 402 body to a verified payment using only that body and its local state.
 
 ## A3. Provider Independence Test

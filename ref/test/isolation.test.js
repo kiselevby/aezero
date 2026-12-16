@@ -27,13 +27,12 @@ const layout = (changes = {}) => ({
   '/': { uid: 0, mode: 0o755, dir: true },
   '/usr': { uid: 0, mode: 0o755, dir: true },
   '/usr/local': { uid: 0, mode: 0o755, dir: true },
-  '/usr/local/lib': { uid: 0, mode: 0o755, dir: true },
-  '/usr/local/lib/aezero-signer': { uid: 0, mode: 0o755, dir: true },
-  '/usr/local/lib/aezero-signer/app': { uid: 0, mode: 0o755, dir: true },
-  '/usr/local/lib/aezero-signer/app/main.js': { uid: 0, mode: 0o644 },
-  '/usr/local/lib/aezero-signer/config.json': { uid: 0, mode: 0o644 },
-  '/usr/local/lib/aezero-signer/bin': { uid: 0, mode: 0o755, dir: true },
-  '/usr/local/lib/aezero-signer/bin/node': { uid: 0, mode: 0o755 },
+  '/usr/local/aezero-signer': { uid: 0, mode: 0o755, dir: true },
+  '/usr/local/aezero-signer/app': { uid: 0, mode: 0o755, dir: true },
+  '/usr/local/aezero-signer/app/main.js': { uid: 0, mode: 0o644 },
+  '/usr/local/aezero-signer/config.json': { uid: 0, mode: 0o644 },
+  '/usr/local/aezero-signer/bin': { uid: 0, mode: 0o755, dir: true },
+  '/usr/local/aezero-signer/bin/node': { uid: 0, mode: 0o755 },
   '/var': { uid: 0, mode: 0o755, dir: true },
   '/var/db': { uid: 0, mode: 0o755, dir: true },
   '/var/db/aezero-signer': { uid: SIGNER, mode: 0o700, dir: true },
@@ -41,7 +40,7 @@ const layout = (changes = {}) => ({
 });
 
 const args = {
-  code: ['/usr/local/lib/aezero-signer/app', '/usr/local/lib/aezero-signer/config.json', '/usr/local/lib/aezero-signer/bin/node'],
+  code: ['/usr/local/aezero-signer/app', '/usr/local/aezero-signer/config.json', '/usr/local/aezero-signer/bin/node'],
   state: '/var/db/aezero-signer',
   callerUid: String(AGENT),
 };
@@ -57,11 +56,11 @@ test('an administrator caller can become the signer: unverified, so mainnet is r
 
 test('code or state the caller could change makes the signer refuse everything', () => {
   const cases = [
-    [{ '/usr/local/lib/aezero-signer/app/main.js': { uid: AGENT, mode: 0o644 } }, 'CODE_WRITABLE'],
-    [{ '/usr/local/lib/aezero-signer/app/main.js': { uid: 0, mode: 0o666 } }, 'CODE_WRITABLE'],
-    [{ '/usr/local/lib': { uid: AGENT, mode: 0o755, dir: true } }, 'CODE_WRITABLE'],
-    [{ '/usr/local/lib/aezero-signer/bin/node': { uid: AGENT, mode: 0o755 } }, 'CODE_WRITABLE'],
-    [{ '/usr/local/lib/aezero-signer/config.json': { uid: 0, mode: 0o664 } }, 'CODE_WRITABLE'],
+    [{ '/usr/local/aezero-signer/app/main.js': { uid: AGENT, mode: 0o644 } }, 'CODE_WRITABLE'],
+    [{ '/usr/local/aezero-signer/app/main.js': { uid: 0, mode: 0o666 } }, 'CODE_WRITABLE'],
+    [{ '/usr/local': { uid: AGENT, mode: 0o755, dir: true } }, 'CODE_WRITABLE'],
+    [{ '/usr/local/aezero-signer/bin/node': { uid: AGENT, mode: 0o755 } }, 'CODE_WRITABLE'],
+    [{ '/usr/local/aezero-signer/config.json': { uid: 0, mode: 0o664 } }, 'CODE_WRITABLE'],
     [{ '/var/db/aezero-signer': { uid: SIGNER, mode: 0o750, dir: true } }, 'STATE_NOT_PRIVATE'],
     [{ '/var/db/aezero-signer': { uid: AGENT, mode: 0o700, dir: true } }, 'STATE_NOT_PRIVATE'],
   ];
@@ -102,4 +101,27 @@ test('single entry: no operation sets the operator, writes a mandate the operato
     const r = service.call(op, {});
     assert.ok(!JSON.stringify(r).includes(seed), op);
   }
+});
+
+test('the isolated entry refuses everything when it is not actually isolated', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const prefix = fs.mkdtempSync(path.join(os.tmpdir(), 'aezero-prefix-'));
+  const pkg = new URL('..', import.meta.url).pathname;
+  fs.mkdirSync(path.join(prefix, 'app'));
+  for (const part of ['src', 'signer', 'net', 'ext', 'package.json']) fs.cpSync(path.join(pkg, part), path.join(prefix, 'app', part), { recursive: true });
+  const state = path.join(prefix, 'state');
+  fs.mkdirSync(state, { mode: 0o700 });
+  fs.writeFileSync(path.join(prefix, 'config.json'), JSON.stringify({ user: '_aezero', state, networks: { sim: { state: path.join(state, 'sim.json') } } }));
+  const r = spawnSync(process.execPath, ['--disable-proto=delete', path.join(prefix, 'app', 'signer', 'main.js')], {
+    input: JSON.stringify({ op: 'identity.get', args: {} }), encoding: 'utf8',
+    env: { AEZERO_CALLER_UID: String(process.getuid()) },
+  });
+  const out = JSON.parse(r.stdout);
+  assert.equal(out.ok, false);
+  assert.equal(out.error.code, 'INSECURE_STATE');
+  assert.ok(out.error.reasons.includes('CALLER_IS_SIGNER'));
+  assert.ok(out.error.reasons.includes('CODE_WRITABLE'));
+  assert.equal(fs.readdirSync(state).length, 0, 'nothing was created');
 });

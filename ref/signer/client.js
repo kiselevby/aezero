@@ -18,7 +18,7 @@ import { Home } from '../src/home.js';
 import { createService, ServiceError } from './service.js';
 import { adaptersFrom } from './adapters.js';
 
-export const DEFAULT_PREFIX = '/usr/local/lib/aezero-signer';
+export const DEFAULT_PREFIX = '/usr/local/aezero-signer';
 
 function unwrap(r) {
   if (r?.ok === true) return r.result;

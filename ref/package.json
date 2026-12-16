@@ -31,6 +31,7 @@
     "ext",
     "mcp",
     "net",
+    "signer",
     "README.md",
     "LICENSE"
   ],

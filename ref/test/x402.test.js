@@ -20,7 +20,8 @@ function world({ payees = ['*'] } = {}) {
   const sellerHome = new Home(path.join(tmpDir(), 'seller'));
   const id = createIdentity(buyerHome, { now: now() });
   setOperator(buyerHome, operator.id);
-  createIdentity(sellerHome, { now: now() });
+  const sellerId = createIdentity(sellerHome, { now: now() });
+  setOperator(sellerHome, operator.id);
   const signer = new Signer({ home: buyerHome, adapters: [adapter], now });
   const payee = new Payee({ home: sellerHome, adapters: [adapter], now });
   const bw = signer.createWallet(BASE_SEPOLIA);
@@ -34,6 +35,14 @@ function world({ payees = ['*'] } = {}) {
     mainnet: false, networks: [BASE_SEPOLIA],
     limits: [{ network: BASE_SEPOLIA, asset: USDC, maxPerPayment: '2000000', maxPerPeriod: '3000000', periodSeconds: 86400 }],
     payees,
+  }));
+  // The seller settles payments itself: its mandate covers the network fees it pays.
+  sellerHome.writeJson('policy.json', createPolicy(operator, {
+    agent: sellerId.id, issued: new Date(t - 86400_000).toISOString().replace(/\.\d+Z$/, 'Z'),
+    expires: new Date(t + 86400_000 * 30).toISOString().replace(/\.\d+Z$/, 'Z'),
+    mainnet: false, networks: [BASE_SEPOLIA],
+    limits: [{ network: BASE_SEPOLIA, asset: 'native', maxPerPayment: '0', maxPerPeriod: '10000000000000000', periodSeconds: 86400 }],
+    payees: [],
   }));
 
   // A paid HTTP resource served by the AEZERO payee.
@@ -77,7 +86,7 @@ test('the payload is a standard x402 v2 exact/EIP-3009 payload', () => {
   assert.match(p.payload.signature, /^0x[0-9a-f]{130}$/);
   assert.equal(p.accepted.payTo, pr.accepts[0].payTo);
   assert.equal(p.extensions.aezero.info.request.payTo, pr.accepts[0].payTo, 'server extension echoed');
-  assert.ok(p.extensions.aezero.info.proof, 'proof added');
+  assert.ok(p.extensions.aezero.info.receipt, 'receipt added');
   const domain = { ...w.adapter.domain };
   assert.equal(evm.recoverAddress(evm.authorizationDigest(domain, p.payload.authorization), p.payload.signature), w.bw.address);
 });

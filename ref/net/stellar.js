@@ -165,6 +165,8 @@ export function createStellarTestnet({
   return {
     name: 'stellar-testnet',
     networks: [{ network: STELLAR_TESTNET, testnet: true }],
+    /** The most one transfer pays in network fees, in stroops (SPEC §6). */
+    maxFee: () => ({ asset: 'native', amount: String(MAX_FEE) }),
     lookupIsFinal: false,
 
     /** Generates a wallet key locally. The account exists on the network only once funded. */
@@ -199,7 +201,7 @@ export function createStellarTestnet({
       if (asset !== 'native') throw fail('UNSUPPORTED_ASSET');
       if (!/^sha256:[0-9a-f]{64}$/.test(reference ?? '')) throw fail('MISSING_REFERENCE');
       // Everything before submission is certain not to move funds: any error here is `settled: false`.
-      let key; let from; let seq; let maxTime; let hash; let envelope;
+      let key; let from; let seq; let maxTime; let hash; let envelope; let bid;
       try {
         const to = decodeAccount(payTo);
         const value64 = amount(value);
@@ -214,6 +216,7 @@ export function createStellarTestnet({
         const stats = get('/fee_stats');
         const fee = Math.max(100, Number(stats.body?.last_ledger_base_fee ?? 100));
         if (!Number.isSafeInteger(fee) || fee > MAX_FEE) throw fail('FEE_TOO_HIGH');
+        bid = fee;
         seq = BigInt(source.sequence) + 1n;
         maxTime = Math.floor(Date.now() / 1000) + validitySeconds;
         const tx = transactionXdr({
@@ -233,7 +236,8 @@ export function createStellarTestnet({
         body: `tx=${encodeURIComponent(envelope)}`,
         timeoutMs: 40000,
       });
-      if (r.status === 200 && r.body?.successful !== false) return { network, tx: hash };
+      const paid = (charged) => ({ asset: 'native', amount: String(/^[0-9]{1,18}$/.test(String(charged ?? '')) ? charged : bid) });
+      if (r.status === 200 && r.body?.successful !== false) return { network, tx: hash, fee: paid(r.body?.fee_charged) };
       if (r.status === 400) throw Object.assign(fail('TRANSFER_REJECTED'), { detail: r.body?.extras?.result_codes ?? null });
 
       // Ambiguous outcome. The transaction can never be applied once a ledger closed after its
@@ -244,7 +248,7 @@ export function createStellarTestnet({
       for (let i = 0; i < 30; i++) {
         const closed = latestCloseTime();
         const status = txStatus(hash);
-        if (status === 'success') return { network, tx: hash };
+        if (status === 'success') return { network, tx: hash, fee: paid() };
         if (status === 'failed') throw fail('TRANSFER_FAILED');
         const acct = account(from);
         const seqUnused = acct !== null && BigInt(acct.sequence) < seq;

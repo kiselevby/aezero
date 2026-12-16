@@ -1,5 +1,5 @@
 /**
- * Document schemas, sanitizing, and validation (SPEC §1.1, §2.3).
+ * Document schemas, sanitizing, and validation (SPEC §1.1, §1.7).
  *
  * `parse()` is the only way untrusted JSON enters the implementation: it keeps
  * spec-defined fields, reports every other field as ignored, and validates formats.
@@ -18,7 +18,7 @@ export const is = {
   network: re(/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/),
   asset: (v) => v === 'native' || re(/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}\/[-a-z0-9]{3,8}:[-.%a-zA-Z0-9]{1,128}$/)(v),
   amount: re(/^(0|[1-9][0-9]{0,77})$/),
-  time: (v) => re(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/)(v) && !Number.isNaN(Date.parse(v))
+  time: (v) => re(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/)(v) && !Number.isNaN(Date.parse(v))
     && new Date(Date.parse(v)).toISOString().slice(0, 19) === v.slice(0, 19), // rejects impossible dates such as 02-31
   digest: re(/^sha256:[0-9a-f]{64}$/),
   address: re(/^[A-Za-z0-9:._-]{1,128}$/),
@@ -37,14 +37,6 @@ const OPT_SIG = { ...SIG, required: false };
 const HEADER = { type: req(is.text), v: req((v) => v === 1) };
 
 export const SCHEMAS = {
-  'aezero/descriptor': {
-    ...HEADER,
-    protocol: req((v) => v === 'aezero/1'),
-    accepts: arr({ network: req(is.network), asset: req(is.asset), payTo: req(is.address) }),
-    identity: opt(is.key),
-    specDigest: opt(is.digest),
-    sig: OPT_SIG,
-  },
   'aezero/identity': {
     ...HEADER,
     id: req(is.key),
@@ -106,24 +98,36 @@ export const SCHEMAS = {
     ...HEADER,
     request: req(is.digest),
     payer: req(is.key),
-    settlement: obj({ network: req(is.network), tx: req(is.address) }),
+    settlement: obj({ network: req(is.network), tx: opt(is.address), from: opt(is.address), nonce: opt(is.address) }),
     created: req(is.time),
     sig: SIG,
   },
-  'aezero/payment-proof': {
+  'aezero/operator-request': {
     ...HEADER,
-    request: req(is.digest),
-    payer: req(is.key),
-    network: req(is.network),
-    from: req(is.address),
-    nonce: req(is.address),
+    kind: req((v) => v === 'approval' || v === 'funding' || v === 'mandate'),
+    agent: req(is.key),
     created: req(is.time),
+    // kind approval
+    intent: opt((v) => v !== null && typeof v === 'object' && !Array.isArray(v)),
+    reasons: opt(listOf(is.text, 16)),
+    // kind funding
+    network: opt(is.network),
+    asset: opt(is.asset),
+    address: opt(is.address),
+    amount: opt(is.amount),
+    reason: opt(is.text),
+    // kind mandate
+    draft: opt((v) => v !== null && typeof v === 'object' && !Array.isArray(v)),
+    wallets: opt((v) => Array.isArray(v) && v.length <= 256),
     sig: SIG,
   },
-  'aezero/trust': {
-    ...HEADER,
-    artifacts: arr({ digest: req(is.digest), kind: req(is.text), note: opt(is.text) }),
-  },
+};
+
+/** Fields an operator request of each kind must carry (SPEC §3.4). */
+export const OPERATOR_REQUEST_FIELDS = {
+  approval: ['intent', 'reasons'],
+  funding: ['network', 'asset', 'address', 'amount', 'reason'],
+  mandate: ['draft', 'wallets'],
 };
 
 function isPlainObject(v) {
@@ -180,6 +184,9 @@ export function parse(type, input) {
   const ignored = [];
   const errors = [];
   const doc = sanitizeObject(schema, raw, '$', ignored, errors);
+  if (type === 'aezero/operator-request' && !errors.length) {
+    for (const field of OPERATOR_REQUEST_FIELDS[doc.kind]) if (!Object.hasOwn(doc, field)) errors.push(`$.${field} missing`);
+  }
   if (errors.length) throw new ProtocolError('INVALID_DOCUMENT', errors.join('; '));
   return { doc, raw, ignored };
 }

@@ -8,7 +8,6 @@ import dns from 'node:dns';
 import http from 'node:http';
 import https from 'node:https';
 import { setup, simAdapters, SIM_NETWORK } from './helpers.js';
-import { paymentRequired402, extractFrom402 } from '../src/index.js';
 
 const SRC = new URL('../src/', import.meta.url);
 
@@ -33,8 +32,8 @@ test('full flow completes with every outbound network API disabled', () => {
   https.request = block('https.request');
   try {
     const { signer, payee } = setup({ adapters: simAdapters(), networks: [SIM_NETWORK] });
-    const body = JSON.parse(JSON.stringify(paymentRequired402(payee.request({ network: SIM_NETWORK, amount: '100' }))));
-    const paid = signer.pay(extractFrom402(body).raw);
+    const terms = JSON.parse(JSON.stringify(payee.request({ network: SIM_NETWORK, amount: '100' })));
+    const paid = signer.pay(terms);
     assert.equal(paid.status, 'paid');
     assert.deepEqual(payee.verifyReceipt(paid.receipt).ok, true);
   } finally {
@@ -51,7 +50,7 @@ test('source code contains no network modules, calls, URLs, or hostnames', () =>
   const forbidden = [/https?:\/\//, /node:(http|https|net|dns|dgram|tls|http2)\b/, /\bfetch\s*\(/, /\bWebSocket\b/, /\.(com|org|net|io|xyz|dev)\b/];
   // The core, the optional extensions, and the offline experiment. Network adapters (`net/`)
   // and the real-network experiment are optional and deliberately excluded.
-  const dirs = ['../src/', '../ext/', '../mcp/'].map((d) => new URL(d, import.meta.url).pathname);
+  const dirs = ['../src/', '../ext/', '../mcp/', '../signer/'].map((d) => new URL(d, import.meta.url).pathname);
   const files = [...dirs.flatMap(sourceFiles), new URL('../experiments/bootstrap.js', import.meta.url).pathname];
   for (const file of files.filter((f) => f.endsWith('.js'))) {
     const text = fs.readFileSync(file, 'utf8');

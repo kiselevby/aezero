@@ -1,34 +1,35 @@
 /**
- * Signer and payee roles (SPEC §5, §6). This module is the trust boundary between a
- * language model and secret keys: every method returns public data only.
+ * Signer and payee roles (SPEC §3, §4). This module runs inside the signer, the trust
+ * boundary between an agent and its keys: every method returns public data only.
  *
  * Adapters are injected. An adapter is an object with:
  *   name, networks: [{ network, testnet }],
  *   createWallet(home, network) -> { network, address, adapter }
  *   balance(network, address, asset) -> bigint
- *   transfer(home, { network, asset, amount, payTo, reference }) -> { network, tx }
- *     binds `reference` (the request digest) into the transaction; throws an error with
- *     `settled: false` only when it is certain that nothing was transferred
- *   confirm({ network, tx }) -> { to, asset, amount, reference } | null
+ *   transfer(home, { network, asset, amount, payTo, reference }) -> { network, tx, fee? }
+ *     binds `reference` into the transaction; throws an error with `settled: false` only
+ *     when it is certain that nothing was transferred
+ *   confirm({ network, tx, reference }) -> { from, to, asset, amount, reference, final? } | null
  *   lookup({ network, reference, from, pending }) -> { network, tx } | { absent: true } | null
  *     (only transfers sent from `from`; `absent` proves the transfer can never happen)
  *   lookupIsFinal: true if a null lookup proves the transfer never happened
  *
  * Optional adapter capabilities:
- *   bindReference(requestDigest, payerId) -> reference that also commits to the payer's
- *     identity key; when present it replaces the request digest as the on-network reference
+ *   bindReference(requestDigest, payerId) -> payer-bound reference (SPEC §4.2)
  *   authorize(home, { network, asset, amount, payTo, reference, validSeconds })
  *     -> { network, authorization, signature, blockHint } signs a payment the payee submits
  *   settle(home, { network, authorization, signature, blockHint }) -> { network, tx, fee }
  *   checkAuthorization(payment, { payTo, amount }) -> null | reason code (offline checks)
- * Settlements may carry `fee: { asset, amount }`, the network fee paid by the submitter.
+ *   maxFee({ network }) -> { asset, amount }: the most one submission pays in fees
+ *   sameAddress(network, a, b) -> boolean (default: exact comparison)
+ * Settlements carry `fee: { asset, amount }`, the network fee paid by the submitter.
  */
-import { canonicalize } from './canonical.js';
 import { digest, randomId, signDoc, verifyDoc } from './crypto.js';
 import { parse, amount, timeMs, isoTime } from './documents.js';
 import { loadIdentity, loadIdentityKey, addWallet } from './identity.js';
-import { evaluate, checkApproval, validPolicy, spentInPeriod } from './authority.js';
-import { payeeSignature } from './discovery.js';
+import {
+  evaluate, checkApproval, checkFee, validPolicy, spentInPeriod, unresolvedPending, openSettlements,
+} from './authority.js';
 import { ProtocolError } from './errors.js';
 
 function adapterFor(adapters, network) {
@@ -39,104 +40,96 @@ function testnetCheck(adapters) {
   return (network) => adapters.some((a) => a.networks.some((n) => n.network === network && n.testnet === true));
 }
 
+function sameAddressCheck(adapters) {
+  return (network, a, b) => {
+    const adapter = adapterFor(adapters, network);
+    return typeof adapter?.sameAddress === 'function' ? adapter.sameAddress(network, a, b) : a === b;
+  };
+}
+
 /** The on-network reference for a payment of `requestDigest` by `payerId` (SPEC §4.2). */
 export function referenceFor(adapter, requestDigest, payerId) {
   return typeof adapter?.bindReference === 'function' ? adapter.bindReference(requestDigest, payerId) : requestDigest;
+}
+
+/** Signature status of payment terms: terms naming a payee must be signed by it (SPEC §4.1). */
+export function payeeSignature(raw, doc) {
+  if (doc.payee === undefined) return raw.sig ? 'invalid' : 'absent';
+  return verifyDoc(raw, doc.payee) ? 'valid' : 'invalid';
 }
 
 function walletFor(identity, network) {
   return identity.wallets.find((w) => w.network === network) ?? null;
 }
 
+const maxFeeOf = (adapter, network) => (typeof adapter?.maxFee === 'function' ? adapter.maxFee({ network }) : null);
+
 const refuse = (reason) => ({ status: 'refused', reasons: [reason] });
 
+const STATE_ERRORS = new Set([
+  'CORRUPTED_STATE', 'INVALID_IDENTITY', 'NO_IDENTITY', 'INSECURE_STATE', 'SIGNER_BUSY', 'LOCK_UNSUPPORTED', 'CLOCK_ROLLBACK',
+]);
+
 class Role {
-  constructor({ home, adapters, now = () => new Date() }) {
+  /**
+   * `isolation` is 'verified' only when the signer runs isolated from the agent (SPEC §3.6);
+   * with anything else, networks classified as mainnet are refused.
+   */
+  constructor({ home, adapters, now = () => new Date(), isolation = 'unverified' }) {
     this.home = home;
     this.adapters = adapters;
     this.now = now;
+    this.isolation = isolation;
   }
 
   identity() {
     return loadIdentity(this.home);
   }
 
+  /**
+   * Runs `fn(now)` under the home lock (SPEC §3.6 I5) after the clock check (I6).
+   * Local-state failures become refusals (fail closed).
+   */
+  guarded(fn) {
+    try {
+      return this.home.withLock(() => {
+        const now = this.now();
+        const ledger = this.home.readLedger();
+        const latest = ledger.reduce((max, e) => Math.max(max, Date.parse(e.at) || 0), 0);
+        if (now.getTime() < latest) throw new ProtocolError('CLOCK_ROLLBACK');
+        return fn(now);
+      });
+    } catch (err) {
+      if (err instanceof ProtocolError && STATE_ERRORS.has(err.code)) return refuse(err.code);
+      throw err;
+    }
+  }
+
   /** Creates a wallet for `network` offline and records it in the identity. */
   createWallet(network) {
-    const adapter = adapterFor(this.adapters, network);
-    if (!adapter) throw new ProtocolError('NO_ADAPTER', network);
-    if (walletFor(this.identity(), network)) throw new ProtocolError('WALLET_EXISTS', network);
-    const wallet = adapter.createWallet(this.home, network);
-    addWallet(this.home, wallet);
-    return wallet;
-  }
-}
-
-const STATE_ERRORS = new Set(['CORRUPTED_STATE', 'INVALID_IDENTITY', 'NO_IDENTITY', 'INSECURE_PERMISSIONS', 'SIGNER_BUSY', 'LOCK_UNSUPPORTED']);
-
-/** Runs `fn` under the home lock; local-state failures become refusals (fail closed). */
-function guarded(home, fn) {
-  try {
-    return home.withLock(fn);
-  } catch (err) {
-    if (err instanceof ProtocolError && STATE_ERRORS.has(err.code)) return refuse(err.code);
-    throw err;
-  }
-}
-
-/** Pending entries with no `payment` or `aborted` entry for the same intent id. */
-/** Confirms on the network; `undefined` means the network could not be read (not "absent"). */
-function confirmOn(adapter, query) {
-  try { return adapter.confirm(query) ?? null; } catch { return undefined; }
-}
-
-/**
- * Payee settlements still open: a `settling` entry with no later (by ledger position)
- * `received` or `settle-aborted` for the same reference.
- */
-function openSettlements(ledger) {
-  return ledger.map((e, i) => [e, i]).filter(([e, i]) => e.kind === 'settling'
-    && !ledger.slice(i + 1).some((x) => (x.kind === 'received' || x.kind === 'settle-aborted') && x.reference === e.reference))
-    .map(([e]) => e);
-}
-
-function unresolvedPending(ledger) {
-  const resolved = new Set(ledger.filter((e) => e.kind === 'payment' || e.kind === 'aborted').map((e) => e.intent?.id));
-  return ledger.filter((e) => e.kind === 'pending' && !resolved.has(e.intent?.id));
-}
-
-export class Signer extends Role {
-  /**
-   * Pays a payment request. Result `status` is one of:
-   * 'paid' (with `receipt`), 'approval-required' (with `approvalRequest`),
-   * 'denied' or 'refused' (with `reasons`), 'insufficient-funds' (with `fundingRequest`),
-   * 'unresolved' (the transfer outcome is unknown; call `reconcile()`).
-   * To complete an approval, call again with `{ intent, approval }` taken from the
-   * approval request and the operator's approval.
-   */
-  pay(requestInput, options = {}) {
-    return guarded(this.home, () => this.#pay(requestInput, options));
+    const r = this.guarded(() => {
+      const adapter = adapterFor(this.adapters, network);
+      if (!adapter) throw new ProtocolError('NO_ADAPTER', network);
+      if (walletFor(this.identity(), network)) throw new ProtocolError('WALLET_EXISTS', network);
+      const wallet = adapter.createWallet(this.home, network);
+      addWallet(this.home, wallet);
+      return wallet;
+    });
+    if (r.status === 'refused') throw new ProtocolError(r.reasons[0]);
+    return r;
   }
 
-  /**
-   * Read-only preview of `pay`: runs the same checks and policy evaluation, but writes
-   * nothing and moves nothing. Returns `{ status: 'preview', decision, reasons, request,
-   * sufficientFunds }`, or the same refusal `pay` would return.
-   */
-  preview(requestInput) {
-    return guarded(this.home, () => this.#pay(requestInput, { dryRun: true }));
-  }
-
-  /** Read-only summary of this agent's spending authority and what remains of each limit. */
+  /** Read-only summary of the mandate and what remains of each limit (SPEC §3). */
   authority() {
-    return guarded(this.home, () => {
+    return this.guarded((now) => {
       const identity = this.identity();
-      const now = this.now();
       const policy = validPolicy(this.home.readJson('policy.json'), identity, now.getTime());
       const ledger = this.home.readLedger();
-      if (!policy) return { status: 'ok', operator: identity.operator, policy: null, canSpend: false };
+      const base = { status: 'ok', operator: identity.operator, isolation: this.isolation };
+      if (!policy) return { ...base, policy: null, canSpend: false };
       return {
-        status: 'ok', operator: identity.operator, canSpend: true,
+        ...base,
+        canSpend: true,
         policy: {
           expires: policy.expires, mainnet: policy.mainnet === true, networks: policy.networks, payees: policy.payees,
           limits: policy.limits.map((l) => {
@@ -149,11 +142,66 @@ export class Signer extends Role {
     });
   }
 
-  #pay(requestInput, { intent: approvedIntent, approval, dryRun = false, settle = 'payer', validSeconds } = {}) {
-    const now = this.now();
-    const { doc: request, raw } = parse('aezero/request', requestInput);
+  /** Signs an operator request (SPEC §3.4). Grants nothing by itself. */
+  operatorRequest(fields, now) {
+    const body = { type: 'aezero/operator-request', v: 1, agent: this.identity().id, created: isoTime(now), ...fields };
+    const signed = signDoc(body, loadIdentityKey(this.home));
+    parse('aezero/operator-request', signed);
+    return signed;
+  }
+
+  /**
+   * Asks the operator for a mandate: an unsigned draft and this agent's wallets, signed by
+   * the agent. The operator reviews it and signs a policy on its own device (SPEC §3.4).
+   */
+  requestMandate(draft) {
+    return this.guarded((now) => {
+      const identity = this.identity();
+      const body = { agent: identity.id, mainnet: false, ...draft };
+      delete body.sig;
+      delete body.type;
+      delete body.v;
+      return { status: 'ok', operatorRequest: this.operatorRequest({ kind: 'mandate', draft: body, wallets: identity.wallets }, now) };
+    });
+  }
+
+  /** Installs a mandate signed by the operator. Anything else is refused (SPEC §3.2). */
+  installMandate(policyRaw) {
+    return this.guarded((now) => {
+      const identity = this.identity();
+      if (!validPolicy(policyRaw, identity, now.getTime())) return refuse('INVALID_POLICY');
+      // A mandate never goes back to an older one: the operator revokes by signing a newer one.
+      const current = this.home.readJson('policy.json');
+      if (current && verifyDoc(current, identity.operator) && Date.parse(current.issued) >= timeMs(policyRaw.issued)) return refuse('STALE_MANDATE');
+      this.home.writeJson('policy.json', policyRaw);
+      return { status: 'ok', policy: digest(policyRaw) };
+    });
+  }
+}
+
+export class Signer extends Role {
+  /**
+   * Pays payment terms. Result `status` is one of:
+   * 'paid' (with `receipt`), 'authorized' (payee settles; with `receipt`, `payment`),
+   * 'approval-required' or 'insufficient-funds' (with `operatorRequest`),
+   * 'denied' or 'refused' (with `reasons`), 'unresolved' (call `reconcile()`).
+   * To complete an approval, call again with `{ intent, approval }`.
+   */
+  pay(requestInput, options = {}) {
+    return this.guarded((now) => this.#pay(requestInput, options, now));
+  }
+
+  /** Read-only preview of `pay`: same checks, writes nothing, moves nothing. */
+  preview(requestInput) {
+    return this.guarded((now) => this.#pay(requestInput, { dryRun: true }, now));
+  }
+
+  #pay(requestInput, { intent: approvedIntent, approval, dryRun = false, settle = 'payer', validSeconds } = {}, now) {
+    let request;
+    let raw;
+    try { ({ doc: request, raw } = parse('aezero/request', requestInput)); } catch { return refuse('INVALID_REQUEST'); }
     if (payeeSignature(raw, request) === 'invalid') return refuse('INVALID_REQUEST_SIGNATURE');
-    if (now.getTime() > timeMs(request.expires)) return refuse('REQUEST_EXPIRED');
+    if (now.getTime() >= timeMs(request.expires)) return refuse('REQUEST_EXPIRED');
 
     const identity = this.identity();
     const ledger = this.home.readLedger();
@@ -184,24 +232,30 @@ export class Signer extends Role {
       }, key);
     }
 
+    const policy = this.home.readJson('policy.json');
     const result = evaluate({
-      intent, policy: this.home.readJson('policy.json'), identity, ledger, now, isTestnet: testnetCheck(this.adapters),
+      intent, policy, identity, ledger, now, isTestnet: testnetCheck(this.adapters),
+      isolated: this.isolation === 'verified', sameAddress: sameAddressCheck(this.adapters),
     });
+    // The payer pays the network fee only when it submits the transfer itself.
+    const maxFee = settle === 'payer' ? maxFeeOf(adapter, request.network) : null;
+    const feeProblem = result.decision === 'deny' ? null
+      : checkFee({ policy, identity, ledger, network: request.network, maxFee, extra: request, now });
     if (dryRun) {
       return {
-        status: 'preview', decision: result.decision, reasons: result.reasons, request: requestDigest,
-        sufficientFunds: adapter.balance(request.network, wallet.address, request.asset) >= amount(request.amount),
+        status: 'preview', decision: feeProblem ? 'deny' : result.decision, reasons: feeProblem ? [feeProblem] : result.reasons,
+        request: requestDigest, sufficientFunds: adapter.balance(request.network, wallet.address, request.asset) >= amount(request.amount),
       };
     }
     if (result.decision === 'deny') return { status: 'denied', reasons: result.reasons };
-    // An approval is consulted (and consumed) only when the policy requires one.
+    if (feeProblem) return refuse(feeProblem);
+    // An approval is consulted (and consumed) only when the mandate requires one.
     if (result.decision !== 'approval-required') approval = undefined;
     if (result.decision === 'approval-required') {
       if (!approval) {
         return {
-          status: 'approval-required',
-          reasons: result.reasons,
-          approvalRequest: { type: 'aezero/approval-request', v: 1, intent, reasons: result.reasons },
+          status: 'approval-required', reasons: result.reasons, intent,
+          operatorRequest: this.operatorRequest({ kind: 'approval', intent, reasons: result.reasons }, now),
         };
       }
       const problem = checkApproval({ approval, intent, identity, ledger, now });
@@ -210,18 +264,24 @@ export class Signer extends Role {
 
     const fundingRequest = () => ({
       status: 'insufficient-funds',
-      fundingRequest: signDoc({
-        type: 'aezero/funding-request', v: 1, agent: identity.id, network: request.network, asset: request.asset,
-        address: wallet.address, amount: request.amount, reason: `Payment for request ${requestDigest}`, created: isoTime(now),
-      }, key),
+      operatorRequest: this.operatorRequest({
+        kind: 'funding', network: request.network, asset: request.asset, address: wallet.address,
+        amount: request.amount, reason: `Payment for request ${requestDigest}`,
+      }, now),
     });
     if (adapter.balance(request.network, wallet.address, request.asset) < amount(request.amount)) return fundingRequest();
 
     const reference = referenceFor(adapter, requestDigest, identity.id);
     const at = isoTime(now);
+    const pendingEntry = (authorization) => {
+      const e = { at, kind: 'pending', intent };
+      if (authorization) e.authorization = authorization;
+      if (maxFee && amount(maxFee.amount) > 0n) e.maxFee = maxFee;
+      return e;
+    };
     if (settle === 'payee') {
       // Signing an authorization moves nothing; the payee submits it. It counts against the
-      // budget from now on, until it is settled or has expired unused (reconcile).
+      // mandate from now on, until it is settled or has expired unused (reconcile).
       let authorization;
       try {
         authorization = adapter.authorize(this.home, {
@@ -230,19 +290,18 @@ export class Signer extends Role {
       } catch (err) {
         return err.code === 'INSUFFICIENT_FUNDS' ? fundingRequest() : refuse(err.code ?? 'AUTHORIZATION_FAILED');
       }
-      this.home.appendLedger({ at, kind: 'pending', intent, authorization });
+      this.home.appendLedger(pendingEntry(authorization));
       if (approval) this.home.appendLedger({ at, kind: 'approval-used', approval: digest(approval) });
-      const proof = signDoc({
-        type: 'aezero/payment-proof', v: 1, request: requestDigest, payer: identity.id, network: request.network,
-        from: authorization.authorization.from, nonce: authorization.authorization.nonce, created: at,
+      const receipt = signDoc({
+        type: 'aezero/receipt', v: 1, request: requestDigest, payer: identity.id,
+        settlement: { network: request.network, from: authorization.authorization.from, nonce: authorization.authorization.nonce },
+        created: at,
       }, key);
-      return { status: 'authorized', intent, payment: authorization, proof };
+      return { status: 'authorized', intent, payment: authorization, receipt };
     }
 
     // Record the attempt before money can move: if the process dies mid-transfer, the
-    // pending entry still blocks a duplicate payment and still counts against the budget.
-    // Adapters that sign an authorization first record it too, so that an unknown outcome
-    // can later be proved final (found on the network, or expired unused).
+    // pending entry still blocks a duplicate payment and still counts against the mandate.
     let authorization = null;
     if (typeof adapter.authorize === 'function' && typeof adapter.settle === 'function') {
       try {
@@ -253,7 +312,7 @@ export class Signer extends Role {
         return err.code === 'INSUFFICIENT_FUNDS' ? fundingRequest() : refuse(err.code ?? 'AUTHORIZATION_FAILED');
       }
     }
-    this.home.appendLedger(authorization ? { at, kind: 'pending', intent, authorization } : { at, kind: 'pending', intent });
+    this.home.appendLedger(pendingEntry(authorization));
     if (approval) this.home.appendLedger({ at, kind: 'approval-used', approval: digest(approval) });
     let settlement;
     try {
@@ -267,10 +326,10 @@ export class Signer extends Role {
       }
       return { status: 'unresolved', reasons: ['TRANSFER_UNRESOLVED'], intent };
     }
-    return { status: 'paid', receipt: this.#settle(intent, settlement, key, now) };
+    return { status: 'paid', receipt: this.#record(intent, settlement, key, now) };
   }
 
-  #settle(intent, settlement, key, now) {
+  #record(intent, settlement, key, now) {
     const receipt = signDoc({
       type: 'aezero/receipt', v: 1, request: intent.request, payer: intent.agent,
       settlement: { network: settlement.network, tx: settlement.tx }, created: isoTime(now),
@@ -287,33 +346,32 @@ export class Signer extends Role {
    * `{ status: 'paid', receipt }`, or `{ status: 'unresolved' }` if it cannot be confirmed yet.
    */
   complete({ intent: intentId, tx }) {
-    return guarded(this.home, () => {
+    return this.guarded((now) => {
       const key = loadIdentityKey(this.home);
-      const now = this.now();
       const identity = this.identity();
       const entry = unresolvedPending(this.home.readLedger()).find((e) => e.intent?.id === intentId);
       if (!entry?.authorization) return refuse('UNKNOWN_INTENT');
       const { intent } = entry;
       const adapter = adapterFor(this.adapters, intent.network);
+      const same = sameAddressCheck(this.adapters);
       const reference = referenceFor(adapter, intent.request, identity.id);
       const found = adapter ? confirmOn(adapter, { network: intent.network, tx, reference }) : null;
       const from = walletFor(identity, intent.network)?.address;
-      const ok = found && found.reference === reference && found.from === from && found.to === intent.payTo
-        && found.asset === intent.asset && amount(found.amount) === amount(intent.amount);
+      const ok = found && found.reference === reference && same(intent.network, found.from, from)
+        && same(intent.network, found.to, intent.payTo) && found.asset === intent.asset && amount(found.amount) === amount(intent.amount);
       if (!ok) return { status: 'unresolved', reasons: ['SETTLEMENT_NOT_CONFIRMED'], intent };
-      return { status: 'paid', receipt: this.#settle(intent, { network: intent.network, tx }, key, now) };
+      return { status: 'paid', receipt: this.#record(intent, { network: intent.network, tx }, key, now) };
     });
   }
 
   /**
-   * Resolves pending payments after an interruption by looking up each bound reference
-   * on its network. Returns one `{ intent, status: 'paid' | 'aborted' | 'unresolved', receipt? }`
-   * per pending entry. Aborts only when the adapter's lookup is authoritative.
+   * Resolves pending payments after an interruption by looking up each bound reference.
+   * Returns one `{ intent, status: 'paid' | 'aborted' | 'unresolved', receipt? }` per entry.
+   * Aborts only when the adapter's lookup is authoritative.
    */
   reconcile() {
-    return guarded(this.home, () => {
+    return this.guarded((now) => {
       const key = loadIdentityKey(this.home);
-      const now = this.now();
       const identity = this.identity();
       return unresolvedPending(this.home.readLedger()).map((pending) => {
         const { intent } = pending;
@@ -324,7 +382,7 @@ export class Signer extends Role {
         try {
           found = from ? adapter?.lookup?.({ network: intent.network, reference, from, pending }) ?? null : null;
         } catch { found = null; }
-        if (found?.tx) return { intent: intent.id, status: 'paid', receipt: this.#settle(intent, found, key, now) };
+        if (found?.tx) return { intent: intent.id, status: 'paid', receipt: this.#record(intent, found, key, now) };
         if (found?.absent || (!found && adapter?.lookupIsFinal)) {
           this.home.appendLedger({ at: isoTime(now), kind: 'aborted', intent: { id: intent.id }, reason: 'NOT_SETTLED' });
           return { intent: intent.id, status: 'aborted' };
@@ -335,110 +393,107 @@ export class Signer extends Role {
   }
 }
 
+/** Confirms on the network; `undefined` means the network could not be read (not "absent"). */
+function confirmOn(adapter, query) {
+  try { return adapter.confirm(query) ?? null; } catch { return undefined; }
+}
+
 export class Payee extends Role {
-  /** Issues a signed payment request to this identity's wallet on `network`. */
+  /** Issues signed payment terms to this identity's wallet on `network` (SPEC §4.1). */
   request({ network, asset = 'native', amount: value, ttlSeconds = 300, memo }) {
-    const identity = this.identity();
-    const wallet = walletFor(identity, network);
-    if (!wallet) throw new ProtocolError('NO_WALLET', network);
-    amount(value);
-    const now = this.now();
-    const body = {
-      type: 'aezero/request', v: 1, id: randomId(), network, asset, amount: value, payTo: wallet.address,
-      expires: isoTime(now.getTime() + ttlSeconds * 1000), payee: identity.id,
-    };
-    if (memo !== undefined) body.memo = memo;
-    parse('aezero/request', body); // never sign a request payers would reject
-    const request = signDoc(body, loadIdentityKey(this.home));
-    this.home.appendLedger({ at: isoTime(now), kind: 'issued', request });
-    return request;
+    const r = this.guarded((now) => {
+      const identity = this.identity();
+      const wallet = walletFor(identity, network);
+      if (!wallet) throw new ProtocolError('NO_WALLET', network);
+      amount(value);
+      const body = {
+        type: 'aezero/request', v: 1, id: randomId(), network, asset, amount: value, payTo: wallet.address,
+        expires: isoTime(now.getTime() + ttlSeconds * 1000), payee: identity.id,
+      };
+      if (memo !== undefined) body.memo = memo;
+      parse('aezero/request', body); // never sign terms payers would reject
+      const request = signDoc(body, loadIdentityKey(this.home));
+      this.home.appendLedger({ at: isoTime(now), kind: 'issued', request });
+      return request;
+    });
+    if (r.status === 'refused') throw new ProtocolError(r.reasons[0]);
+    return r;
   }
 
-  /**
-   * Builds a signed descriptor (SPEC §2.1) listing this identity's wallets, for any channel,
-   * for example `/.well-known/aezero.json`. `specDigest` names the specification copy implemented.
-   */
-  descriptor({ asset = 'native', specDigest } = {}) {
-    const identity = this.identity();
-    const body = {
-      type: 'aezero/descriptor', v: 1, protocol: 'aezero/1', identity: identity.id,
-      accepts: identity.wallets.map((w) => ({ network: w.network, asset, payTo: w.address })),
-    };
-    if (specDigest !== undefined) body.specDigest = specDigest;
-    return signDoc(body, loadIdentityKey(this.home));
-  }
-
-  /** Verifies a receipt as in SPEC §6.4. Returns `{ ok: true, request }` or `{ ok: false, code }`. */
+  /** Verifies a receipt as in SPEC §4.6. Returns `{ ok: true, request, payer, bound }` or `{ ok: false, code }`. */
   verifyReceipt(receiptInput) {
-    const result = guarded(this.home, () => this.#verify(receiptInput));
+    const result = this.guarded((now) => this.#verify(receiptInput, now));
     return result.status === 'refused' ? { ok: false, code: result.reasons[0] } : result;
   }
 
-  #verify(receiptInput) {
+  #verify(receiptInput, now) {
     let receipt;
     let raw;
     try { ({ doc: receipt, raw } = parse('aezero/receipt', receiptInput)); } catch { return { ok: false, code: 'INVALID_RECEIPT' }; }
-    if (!verifyDoc(raw, receipt.payer)) return { ok: false, code: 'INVALID_RECEIPT_SIGNATURE' };
+    if (!verifyDoc(raw, receipt.payer)) return { ok: false, code: 'INVALID_RECEIPT' };
+    if (receipt.settlement.tx === undefined) return { ok: false, code: 'NOT_SETTLED' };
 
     const ledger = this.home.readLedger();
     const issued = ledger.find((e) => e.kind === 'issued' && digest(e.request) === receipt.request);
     if (!issued) return { ok: false, code: 'UNKNOWN_REQUEST' };
     const request = issued.request;
-    // Expiry is not checked here (SPEC §6.4): a bound, sufficient settlement is never kept and rejected.
-    if (receipt.settlement.network !== request.network) return { ok: false, code: 'WRONG_NETWORK' };
+    // Expiry is not checked here (SPEC §4.6): `expires` limits when a payer may start paying.
+    if (receipt.settlement.network !== request.network) return { ok: false, code: 'UNKNOWN_REQUEST' };
 
     const adapter = adapterFor(this.adapters, request.network);
     if (!adapter) return { ok: false, code: 'NO_ADAPTER' };
+    const same = sameAddressCheck(this.adapters);
     // With a payer-binding adapter the reference commits to receipt.payer: a receipt naming
-    // anyone but the identity whose key the payment was bound to cannot match (T26).
+    // anyone but the identity whose key the payment was bound to cannot match.
     const reference = referenceFor(adapter, receipt.request, receipt.payer);
+    const tx = String(receipt.settlement.tx).toLowerCase();
 
     const replay = ledger.some((e) => e.kind === 'received'
-      && (e.request === receipt.request || (e.tx === receipt.settlement.tx && (e.reference ?? receipt.request) === reference)));
+      && (e.request === receipt.request || (String(e.tx).toLowerCase() === tx && (e.reference ?? receipt.request) === reference)));
     if (replay) return { ok: false, code: 'REPLAY' };
 
-    const tx = confirmOn(adapter, { ...receipt.settlement, reference });
-    if (tx === undefined) return { ok: false, code: 'NETWORK_UNAVAILABLE' };
-    if (!tx) return { ok: false, code: 'SETTLEMENT_NOT_FOUND' };
-    if (tx.to !== request.payTo || tx.asset !== request.asset) return { ok: false, code: 'SETTLEMENT_MISMATCH' };
-    if (amount(tx.amount) < amount(request.amount)) return { ok: false, code: 'UNDERPAID' };
-    if (tx.reference !== reference) return { ok: false, code: 'SETTLEMENT_NOT_BOUND' };
-    if (tx.final === false) return { ok: false, code: 'NOT_FINAL' };
+    const found = confirmOn(adapter, { ...receipt.settlement, reference });
+    if (found === undefined) return { ok: false, code: 'NETWORK_UNAVAILABLE' };
+    if (!found) return { ok: false, code: 'NOT_SETTLED' };
+    if (!same(request.network, found.to, request.payTo) || found.asset !== request.asset) return { ok: false, code: 'NOT_SETTLED' };
+    if (amount(found.amount) < amount(request.amount)) return { ok: false, code: 'NOT_SETTLED' };
+    if (found.reference !== reference) return { ok: false, code: 'WRONG_REFERENCE' };
+    if (found.final === false) return { ok: false, code: 'NOT_FINAL' };
 
+    const bound = reference !== receipt.request;
     this.home.appendLedger({
-      at: isoTime(this.now()), kind: 'received', request: receipt.request, tx: receipt.settlement.tx, reference,
-      payer: receipt.payer, bound: reference !== receipt.request, receipt: raw,
+      at: isoTime(now), kind: 'received', network: request.network, request: receipt.request, tx: receipt.settlement.tx,
+      reference, payer: receipt.payer, bound, receipt: raw,
     });
-    return { ok: true, request, payer: receipt.payer, bound: reference !== receipt.request };
+    return { ok: true, request, payer: receipt.payer, bound };
   }
 
-  /** The request this payee issued with digest `requestDigest`, or null. */
+  /** The terms this payee issued with digest `requestDigest`, or null. */
   issuedRequest(requestDigest) {
     return this.home.readLedger().find((e) => e.kind === 'issued' && digest(e.request) === requestDigest)?.request ?? null;
   }
 
   /**
-   * Accepts a payment authorization for a request this payee issued and submits it itself
-   * (the x402 flow; the payee pays the network fee). `proof` is the payer's signed
-   * `aezero/payment-proof`; with it the payment is bound to the payer's identity. Without it
+   * Accepts a payment authorization for terms this payee issued and submits it itself
+   * (SPEC §4.5; the payee pays the network fee, which its mandate must cover). With the
+   * payer's `receipt` the payment is bound to the payer's identity. Without it
    * (`allowUnbound`), it is accepted as an anonymous payment, as from a plain x402 client.
    * Returns `{ ok: true, request, tx, payer, bound, fee }` or `{ ok: false, code }`.
    */
-  acceptAuthorization({ request: requestDigest, payment, proof, allowUnbound = false }) {
-    const result = guarded(this.home, () => this.#accept({ requestDigest, payment, proof, allowUnbound }));
+  acceptAuthorization({ request: requestDigest, payment, receipt, allowUnbound = false }) {
+    const result = this.guarded((now) => this.#accept({ requestDigest, payment, receipt, allowUnbound }, now));
     return result.status === 'refused' ? { ok: false, code: result.reasons[0] } : result;
   }
 
   /**
-   * Resolves settlements this payee started but could not finish (for example the process
-   * stopped, or the network did not answer): found on the network → `received`; proved
-   * expired unused → `settle-aborted`; otherwise left open. Returns one result per entry.
+   * Resolves settlements this payee started but could not finish: found on the network →
+   * `received`; proved expired unused → `settle-aborted`; otherwise left open.
    */
   reconcile() {
-    return guarded(this.home, () => {
+    return this.guarded((now) => {
       const ledger = this.home.readLedger();
-      const open = openSettlements(ledger);
-      return open.map((s) => {
+      const same = sameAddressCheck(this.adapters);
+      return openSettlements(ledger).map((s) => {
         const issued = ledger.find((e) => e.kind === 'issued' && digest(e.request) === s.request);
         const adapter = adapterFor(this.adapters, s.network);
         let found = null;
@@ -450,9 +505,10 @@ export class Payee extends Role {
         } catch { found = null; }
         if (found?.tx) {
           const tx = confirmOn(adapter, { network: s.network, tx: found.tx, reference: s.reference });
-          if (tx && issued && tx.to === issued.request.payTo && amount(tx.amount) === amount(issued.request.amount)) {
+          if (tx && issued && same(s.network, tx.to, issued.request.payTo) && amount(tx.amount) === amount(issued.request.amount)) {
+            // The fee is unknown here (another party may have submitted): the reserve is released.
             this.home.appendLedger({
-              at: isoTime(this.now()), kind: 'received', request: s.request, tx: found.tx, reference: s.reference,
+              at: isoTime(now), kind: 'received', network: s.network, request: s.request, tx: found.tx, reference: s.reference,
               payer: s.payer ?? null, bound: Boolean(s.payer), from: tx.from,
             });
             return { request: s.request, status: 'received', tx: found.tx };
@@ -460,7 +516,7 @@ export class Payee extends Role {
           return { request: s.request, status: 'unresolved' };
         }
         if (found?.absent) {
-          this.home.appendLedger({ at: isoTime(this.now()), kind: 'settle-aborted', request: s.request, reference: s.reference, reason: 'EXPIRED_UNUSED' });
+          this.home.appendLedger({ at: isoTime(now), kind: 'settle-aborted', request: s.request, reference: s.reference, reason: 'EXPIRED_UNUSED' });
           return { request: s.request, status: 'aborted' };
         }
         return { request: s.request, status: 'unresolved' };
@@ -468,74 +524,71 @@ export class Payee extends Role {
     });
   }
 
-  #accept({ requestDigest, payment, proof, allowUnbound }) {
+  #accept({ requestDigest, payment, receipt, allowUnbound }, now) {
     const ledger = this.home.readLedger();
     const issued = ledger.find((e) => e.kind === 'issued' && digest(e.request) === requestDigest);
     if (!issued) return { ok: false, code: 'UNKNOWN_REQUEST' };
     const request = issued.request;
-    if (payment?.network !== request.network) return { ok: false, code: 'WRONG_NETWORK' };
+    if (payment?.network !== request.network) return { ok: false, code: 'UNKNOWN_REQUEST' };
     const adapter = adapterFor(this.adapters, request.network);
     if (typeof adapter?.settle !== 'function') return { ok: false, code: 'PAYEE_SETTLEMENT_UNSUPPORTED' };
     const auth = payment.authorization;
     if (!auth || typeof auth !== 'object') return { ok: false, code: 'INVALID_AUTHORIZATION' };
+    const same = sameAddressCheck(this.adapters);
 
     let payer = null;
-    if (proof !== undefined) {
+    if (receipt !== undefined) {
       let doc;
-      try { ({ doc } = parse('aezero/payment-proof', proof)); } catch { return { ok: false, code: 'INVALID_PROOF' }; }
-      if (!verifyDoc(proof, doc.payer)) return { ok: false, code: 'INVALID_PROOF' };
-      if (doc.request !== requestDigest || doc.network !== request.network || doc.nonce !== auth.nonce
-        || String(doc.from).toLowerCase() !== String(auth.from).toLowerCase()) return { ok: false, code: 'PROOF_MISMATCH' };
-      if (referenceFor(adapter, requestDigest, doc.payer) !== auth.nonce) return { ok: false, code: 'SETTLEMENT_NOT_BOUND' };
+      try { ({ doc } = parse('aezero/receipt', receipt)); } catch { return { ok: false, code: 'INVALID_RECEIPT' }; }
+      if (!verifyDoc(receipt, doc.payer)) return { ok: false, code: 'INVALID_RECEIPT' };
+      const s = doc.settlement;
+      if (doc.request !== requestDigest || s.network !== request.network || String(s.nonce).toLowerCase() !== String(auth.nonce).toLowerCase()
+        || !same(request.network, s.from, auth.from)) return { ok: false, code: 'RECEIPT_MISMATCH' };
+      if (referenceFor(adapter, requestDigest, doc.payer) !== String(auth.nonce).toLowerCase()) return { ok: false, code: 'WRONG_REFERENCE' };
       payer = doc.payer;
     } else if (!allowUnbound) {
-      return { ok: false, code: 'PROOF_REQUIRED' };
+      return { ok: false, code: 'RECEIPT_REQUIRED' };
     }
 
     const problem = adapter.checkAuthorization(payment, { payTo: request.payTo, amount: request.amount });
     if (problem) return { ok: false, code: problem };
     if (ledger.some((e) => e.kind === 'received' && (e.request === requestDigest || e.reference === auth.nonce))) return { ok: false, code: 'REPLAY' };
-    // Another authorization for this request is being settled. Retrying the same one is safe:
+    // Another authorization for these terms is being settled. Retrying the same one is safe:
     // its nonce can be applied only once.
     if (openSettlements(ledger).some((e) => e.request === requestDigest && e.reference !== auth.nonce)) return { ok: false, code: 'PAYMENT_PENDING' };
+    // Submitting pays a network fee from this agent's wallet: the mandate must cover it.
+    const maxFee = maxFeeOf(adapter, request.network);
+    const feeProblem = checkFee({
+      policy: this.home.readJson('policy.json'), identity: this.identity(), ledger, network: request.network, maxFee, now,
+    });
+    if (feeProblem) return { ok: false, code: feeProblem };
 
     // Record the attempt before submitting, so an interrupted settlement is never forgotten.
-    this.home.appendLedger({
-      at: isoTime(this.now()), kind: 'settling', request: requestDigest, network: request.network, reference: auth.nonce, from: auth.from,
+    const settling = {
+      at: isoTime(now), kind: 'settling', request: requestDigest, network: request.network, reference: auth.nonce, from: auth.from,
       payer, validBefore: String(auth.validBefore), blockHint: payment.blockHint,
-    });
+    };
+    if (maxFee && amount(maxFee.amount) > 0n) settling.maxFee = maxFee;
+    this.home.appendLedger(settling);
     let settlement;
     try {
       settlement = adapter.settle(this.home, payment);
     } catch (err) {
-      if (err?.settled === false) {
-        this.home.appendLedger({ at: isoTime(this.now()), kind: 'settle-aborted', request: requestDigest, reference: auth.nonce, reason: err.code });
-        return { ok: false, code: err.code ?? 'SETTLEMENT_FAILED' };
+      if (err?.settled === false && err.code === 'INVALID_AUTHORIZATION') {
+        this.home.appendLedger({ at: isoTime(now), kind: 'settle-aborted', request: requestDigest, reference: auth.nonce, reason: err.code });
       }
-      // Not certain: the entry stays open until reconcile() finds the transfer or its expiry.
-      return { ok: false, code: 'SETTLEMENT_UNRESOLVED', reason: err?.code };
+      // Otherwise the authorization may still apply (anyone holding it can submit it): the
+      // entry stays open until reconcile() finds the transfer or its expiry (SPEC §4.5).
+      return { ok: false, code: err?.settled === false ? err.code ?? 'SETTLEMENT_FAILED' : 'SETTLEMENT_UNRESOLVED', reason: err?.code };
     }
     const tx = confirmOn(adapter, { network: request.network, tx: settlement.tx, reference: auth.nonce });
-    if (!tx || tx.to !== request.payTo || amount(tx.amount) !== amount(request.amount)) return { ok: false, code: 'SETTLEMENT_UNRESOLVED' };
+    if (!tx || !same(request.network, tx.to, request.payTo) || amount(tx.amount) !== amount(request.amount)) return { ok: false, code: 'SETTLEMENT_UNRESOLVED' };
     const entry = {
-      at: isoTime(this.now()), kind: 'received', request: requestDigest, tx: settlement.tx, reference: auth.nonce,
+      at: isoTime(now), kind: 'received', network: request.network, request: requestDigest, tx: settlement.tx, reference: auth.nonce,
       payer, bound: payer !== null, from: tx.from,
     };
     if (settlement.fee) entry.fee = settlement.fee;
     this.home.appendLedger(entry);
     return { ok: true, request, tx: settlement.tx, payer, bound: payer !== null, from: tx.from, fee: settlement.fee ?? null };
   }
-}
-
-/** HTTP binding helpers (SPEC §6.5). */
-export function receiptHeader(receipt) {
-  return Buffer.from(canonicalize(receipt), 'utf8').toString('base64url');
-}
-
-export function parseReceiptHeader(value) {
-  return JSON.parse(Buffer.from(String(value), 'base64url').toString('utf8'));
-}
-
-export function paymentRequired402(request) {
-  return { extensions: { aezero: { protocol: 'aezero/1', request } } };
 }

@@ -77,8 +77,11 @@ test('finding 5: moving the clock back does not free spent budget', () => {
   const now = clock();
   const env = setup({ adapters: simAdapters(), networks: [SIM_NETWORK], now, policy: { limits: [{ network: SIM_NETWORK, asset: 'native', maxPerPayment: '1000', maxPerPeriod: '1000', periodSeconds: 86400 }] } });
   assert.equal(env.signer.pay(env.payee.request({ network: SIM_NETWORK, amount: '1000', ttlSeconds: 86400 })).status, 'paid');
+  const next = env.payee.request({ network: SIM_NETWORK, amount: '1000' });
   now.advance(-3600);
-  assert.deepEqual(env.signer.pay(env.payee.request({ network: SIM_NETWORK, amount: '1000' })).reasons, ['OVER_PERIOD_LIMIT']);
+  assert.deepEqual(env.signer.pay(next).reasons, ['CLOCK_ROLLBACK']);
+  now.advance(3600);
+  assert.deepEqual(env.signer.pay(next).reasons, ['OVER_PERIOD_LIMIT']);
 });
 
 test('finding 5: an undatable spending entry fails closed', () => {

@@ -29,7 +29,7 @@
     },
     "time": {
       "type": "string",
-      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?Z$"
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
     },
     "address": {
       "type": "string",
@@ -57,58 +57,6 @@
         "value": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{86}$"
-        }
-      }
-    },
-    "descriptor": {
-      "type": "object",
-      "required": [
-        "type",
-        "v",
-        "protocol",
-        "accepts"
-      ],
-      "properties": {
-        "type": {
-          "const": "aezero/descriptor"
-        },
-        "v": {
-          "const": 1
-        },
-        "protocol": {
-          "const": "aezero/1"
-        },
-        "accepts": {
-          "type": "array",
-          "maxItems": 256,
-          "items": {
-            "type": "object",
-            "required": [
-              "network",
-              "asset",
-              "payTo"
-            ],
-            "properties": {
-              "network": {
-                "$ref": "#/$defs/network"
-              },
-              "asset": {
-                "$ref": "#/$defs/asset"
-              },
-              "payTo": {
-                "$ref": "#/$defs/address"
-              }
-            }
-          }
-        },
-        "identity": {
-          "$ref": "#/$defs/key"
-        },
-        "specDigest": {
-          "$ref": "#/$defs/digest"
-        },
-        "sig": {
-          "$ref": "#/$defs/sig"
         }
       }
     },
@@ -426,14 +374,19 @@
         "settlement": {
           "type": "object",
           "required": [
-            "network",
-            "tx"
+            "network"
           ],
           "properties": {
             "network": {
               "$ref": "#/$defs/network"
             },
             "tx": {
+              "$ref": "#/$defs/address"
+            },
+            "from": {
+              "$ref": "#/$defs/address"
+            },
+            "nonce": {
               "$ref": "#/$defs/address"
             }
           }
@@ -446,67 +399,44 @@
         }
       }
     },
-    "trust": {
+    "operator-request": {
       "type": "object",
       "required": [
         "type",
         "v",
-        "artifacts"
-      ],
-      "properties": {
-        "type": {
-          "const": "aezero/trust"
-        },
-        "v": {
-          "const": 1
-        },
-        "artifacts": {
-          "type": "array",
-          "maxItems": 256,
-          "items": {
-            "type": "object",
-            "required": [
-              "digest",
-              "kind"
-            ],
-            "properties": {
-              "digest": {
-                "$ref": "#/$defs/digest"
-              },
-              "kind": {
-                "$ref": "#/$defs/text"
-              },
-              "note": {
-                "$ref": "#/$defs/text"
-              }
-            }
-          }
-        }
-      }
-    },
-    "funding-request": {
-      "type": "object",
-      "required": [
-        "type",
-        "v",
+        "kind",
         "agent",
-        "network",
-        "asset",
-        "address",
-        "amount",
-        "reason",
         "created",
         "sig"
       ],
       "properties": {
         "type": {
-          "const": "aezero/funding-request"
+          "const": "aezero/operator-request"
         },
         "v": {
           "const": 1
         },
+        "kind": {
+          "type": "string"
+        },
         "agent": {
           "$ref": "#/$defs/key"
+        },
+        "created": {
+          "$ref": "#/$defs/time"
+        },
+        "sig": {
+          "$ref": "#/$defs/sig"
+        },
+        "intent": {
+          "$ref": "#/$defs/intent"
+        },
+        "reasons": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "$ref": "#/$defs/text"
+          }
         },
         "network": {
           "$ref": "#/$defs/network"
@@ -523,82 +453,71 @@
         "reason": {
           "$ref": "#/$defs/text"
         },
-        "created": {
-          "$ref": "#/$defs/time"
+        "draft": {
+          "type": "object"
         },
-        "sig": {
-          "$ref": "#/$defs/sig"
-        }
-      }
-    },
-    "approval-request": {
-      "type": "object",
-      "required": [
-        "type",
-        "v",
-        "intent",
-        "reasons"
-      ],
-      "properties": {
-        "type": {
-          "const": "aezero/approval-request"
-        },
-        "v": {
-          "const": 1
-        },
-        "intent": {
-          "$ref": "#/$defs/intent"
-        },
-        "reasons": {
+        "wallets": {
           "type": "array",
+          "maxItems": 256,
           "items": {
-            "type": "string"
+            "type": "object",
+            "required": [
+              "network",
+              "address",
+              "adapter"
+            ],
+            "properties": {
+              "network": {
+                "$ref": "#/$defs/network"
+              },
+              "address": {
+                "$ref": "#/$defs/address"
+              },
+              "adapter": {
+                "$ref": "#/$defs/text"
+              }
+            }
           }
         }
-      }
-    },
-    "payment-proof": {
-      "type": "object",
-      "required": [
-        "type",
-        "v",
-        "request",
-        "payer",
-        "network",
-        "from",
-        "nonce",
-        "created",
-        "sig"
-      ],
-      "properties": {
-        "type": {
-          "const": "aezero/payment-proof"
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "approval"
+            }
+          },
+          "required": [
+            "intent",
+            "reasons"
+          ]
         },
-        "v": {
-          "const": 1
+        {
+          "properties": {
+            "kind": {
+              "const": "funding"
+            }
+          },
+          "required": [
+            "network",
+            "asset",
+            "address",
+            "amount",
+            "reason"
+          ]
         },
-        "request": {
-          "$ref": "#/$defs/digest"
-        },
-        "payer": {
-          "$ref": "#/$defs/key"
-        },
-        "network": {
-          "$ref": "#/$defs/network"
-        },
-        "from": {
-          "$ref": "#/$defs/address"
-        },
-        "nonce": {
-          "$ref": "#/$defs/address"
-        },
-        "created": {
-          "$ref": "#/$defs/time"
-        },
-        "sig": {
-          "$ref": "#/$defs/sig"
+        {
+          "properties": {
+            "kind": {
+              "const": "mandate"
+            }
+          },
+          "required": [
+            "draft",
+            "wallets"
+          ]
         }
-      }
+      ]
     }
   }
 }

@@ -11,6 +11,7 @@ import { createFakeChain } from './fake-evm.js';
 import { tmpDir } from './helpers.js';
 
 const USDC = usdcAsset(BASE_SEPOLIA);
+const FEES = { network: BASE_SEPOLIA, asset: 'native', maxPerPayment: '0', maxPerPeriod: '10000000000000000', periodSeconds: 86400 };
 
 function world({ adapterOptions = {}, usdc = 10_000_000n, eth = 10n ** 16n, sellerEth = 10n ** 16n, limits = {} } = {}) {
   const chain = createFakeChain();
@@ -21,7 +22,8 @@ function world({ adapterOptions = {}, usdc = 10_000_000n, eth = 10n ** 16n, sell
   const sellerHome = new Home(path.join(tmpDir(), 'seller'));
   const buyerId = createIdentity(buyerHome, { now: now() });
   setOperator(buyerHome, operator.id);
-  createIdentity(sellerHome, { now: now() });
+  const sellerId = createIdentity(sellerHome, { now: now() });
+  setOperator(sellerHome, operator.id);
   const signer = new Signer({ home: buyerHome, adapters: [adapter], now });
   const payee = new Payee({ home: sellerHome, adapters: [adapter], now });
   const buyerWallet = signer.createWallet(BASE_SEPOLIA);
@@ -33,8 +35,14 @@ function world({ adapterOptions = {}, usdc = 10_000_000n, eth = 10n ** 16n, sell
     agent: buyerId.id, issued: new Date(t.getTime() - 86400_000).toISOString().replace(/\.\d+Z$/, 'Z'),
     expires: new Date(t.getTime() + 30 * 86400_000).toISOString().replace(/\.\d+Z$/, 'Z'),
     mainnet: false, networks: [BASE_SEPOLIA],
-    limits: [{ network: BASE_SEPOLIA, asset: USDC, maxPerPayment: '5000000', maxPerPeriod: '8000000', periodSeconds: 86400, ...limits }],
+    limits: [{ network: BASE_SEPOLIA, asset: USDC, maxPerPayment: '5000000', maxPerPeriod: '8000000', periodSeconds: 86400, ...limits }, FEES],
     payees: ['*'],
+  }));
+  // Settling received payments pays network fees: the seller's mandate covers fees only.
+  sellerHome.writeJson('policy.json', createPolicy(operator, {
+    agent: sellerId.id, issued: new Date(t.getTime() - 86400_000).toISOString().replace(/\.\d+Z$/, 'Z'),
+    expires: new Date(t.getTime() + 30 * 86400_000).toISOString().replace(/\.\d+Z$/, 'Z'),
+    mainnet: false, networks: [BASE_SEPOLIA], limits: [FEES], payees: [],
   }));
   return { chain, adapter, signer, payee, buyerWallet, sellerWallet, buyerId, buyerHome, sellerHome, operator };
 }
@@ -64,7 +72,7 @@ test('T26 closed: an observer cannot claim a payment it saw on the chain, before
   const thief = generateKey();
   const stolen = signDoc({ ...paid.receipt, payer: thief.id }, thief);
   assert.equal(w.payee.verifyReceipt(stolen).ok, false);
-  assert.equal(w.payee.verifyReceipt(stolen).code, 'SETTLEMENT_NOT_FOUND');
+  assert.equal(w.payee.verifyReceipt(stolen).code, 'NOT_SETTLED');
   const genuine = w.payee.verifyReceipt(paid.receipt);
   assert.equal(genuine.ok, true);
   assert.equal(w.payee.verifyReceipt(stolen).ok, false);
@@ -81,13 +89,13 @@ test('the binding nonce commits to the request and the payer key', () => {
   assert.notEqual(transfer.reference, evm.bindingNonce(digestOf, generateKey().id));
 });
 
-test('payee settles (x402 flow): authorization, proof, settlement, completion', () => {
+test('payee settles (x402 flow): authorization, receipt, settlement, completion', () => {
   const w = world({ eth: 0n });
   const request = ask(w.payee);
   const auth = w.signer.pay(request, { settle: 'payee' });
   assert.equal(auth.status, 'authorized');
   assert.equal(w.chain.usdcOf(w.sellerWallet.address), 0n, 'signing moves nothing');
-  const accepted = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, proof: auth.proof });
+  const accepted = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, receipt: auth.receipt });
   assert.equal(accepted.ok, true);
   assert.equal(accepted.bound, true);
   assert.equal(accepted.payer, w.buyerId.id);
@@ -111,34 +119,34 @@ test('an authorization counts against the budget until it settles or expires', (
   assert.equal(w.signer.pay(ask(w.payee), { settle: 'payee' }).status, 'authorized');
 });
 
-test('a plain x402 payment (no AEZERO proof) is accepted only when allowed, and is marked unbound', () => {
+test('a plain x402 payment (no AEZERO receipt) is accepted only when allowed, and is marked unbound', () => {
   const w = world();
   const request = ask(w.payee);
   const auth = w.signer.pay(request, { settle: 'payee' });
-  assert.equal(w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment }).code, 'PROOF_REQUIRED');
+  assert.equal(w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment }).code, 'RECEIPT_REQUIRED');
   const r = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, allowUnbound: true });
   assert.equal(r.ok, true);
   assert.equal(r.bound, false);
   assert.equal(r.payer, null);
 });
 
-test('a proof by another identity, or for another request, is rejected', () => {
+test('a receipt by another identity, or for another request, is rejected', () => {
   const w = world();
   const r1 = ask(w.payee);
   const r2 = ask(w.payee);
   const auth = w.signer.pay(r1, { settle: 'payee' });
   const thief = generateKey();
-  const forged = signDoc({ ...auth.proof, payer: thief.id }, thief);
-  assert.equal(w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, proof: forged }).code, 'SETTLEMENT_NOT_BOUND');
-  const other = w.payee.acceptAuthorization({ request: w.signer.preview(r2).request, payment: auth.payment, proof: auth.proof });
-  assert.equal(other.code, 'PROOF_MISMATCH');
+  const forged = signDoc({ ...auth.receipt, payer: thief.id }, thief);
+  assert.equal(w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, receipt: forged }).code, 'WRONG_REFERENCE');
+  const other = w.payee.acceptAuthorization({ request: w.signer.preview(r2).request, payment: auth.payment, receipt: auth.receipt });
+  assert.equal(other.code, 'RECEIPT_MISMATCH');
 });
 
 test('replay and double settlement: one authorization pays once', () => {
   const w = world();
   const request = ask(w.payee);
   const auth = w.signer.pay(request, { settle: 'payee' });
-  const args = { request: auth.intent.request, payment: auth.payment, proof: auth.proof };
+  const args = { request: auth.intent.request, payment: auth.payment, receipt: auth.receipt };
   assert.equal(w.payee.acceptAuthorization(args).ok, true);
   assert.equal(w.payee.acceptAuthorization(args).code, 'REPLAY');
   assert.equal(w.chain.usdcOf(w.sellerWallet.address), 1_500_000n);
@@ -156,7 +164,7 @@ test('front-running: a third party submits the copied authorization first; the p
     w.chain.state.holdSends = false;
     w.chain.mine(); // the payee's own transaction now reverts: the nonce is used
   };
-  const r = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, proof: auth.proof });
+  const r = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, receipt: auth.receipt });
   assert.equal(r.ok, true);
   assert.equal(w.chain.usdcOf(w.sellerWallet.address), 1_500_000n);
   assert.equal(w.chain.usdcOf(w.buyerWallet.address), 8_500_000n);
@@ -167,7 +175,7 @@ test('an authorization already used by someone else before submission is recogni
   const auth = w.signer.pay(ask(w.payee), { settle: 'payee' });
   w.chain.submitAs(evm.generateSecretKey(), evm.encodeTransferWithAuthorization(auth.payment.authorization, auth.payment.signature));
   const sent = w.chain.state.sent.length;
-  const r = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, proof: auth.proof });
+  const r = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, receipt: auth.receipt });
   assert.equal(r.ok, true);
   assert.equal(w.chain.state.sent.length, sent);
 });
@@ -203,9 +211,9 @@ test('the payee rejects expired, underpaying, or misdirected authorizations befo
   const auth = w.signer.pay(request, { settle: 'payee', validSeconds: 30 });
   w.chain.advance(60);
   const sent = w.chain.state.sent.length;
-  assert.equal(w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, proof: auth.proof }).code, 'AUTHORIZATION_EXPIRED');
+  assert.equal(w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, receipt: auth.receipt }).code, 'AUTHORIZATION_EXPIRED');
   const tampered = { ...auth.payment, authorization: { ...auth.payment.authorization, value: '1' } };
-  assert.equal(w.payee.acceptAuthorization({ request: auth.intent.request, payment: tampered, proof: auth.proof }).code, 'INVALID_AUTHORIZATION');
+  assert.equal(w.payee.acceptAuthorization({ request: auth.intent.request, payment: tampered, receipt: auth.receipt }).code, 'INVALID_AUTHORIZATION');
   assert.equal(w.chain.state.sent.length, sent);
 });
 
@@ -255,7 +263,7 @@ test('payee settlement interrupted: payee reconcile records the income once it l
   const auth = w.signer.pay(ask(w.payee), { settle: 'payee' });
   w.chain.state.holdSends = true;
   w.chain.state.offlineAfterSend = true;
-  const r = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, proof: auth.proof });
+  const r = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, receipt: auth.receipt });
   assert.equal(r.code, 'SETTLEMENT_UNRESOLVED');
   w.chain.state.offline = false;
   w.chain.state.offlineAfterSend = false;
@@ -272,7 +280,7 @@ test('payee settlement interrupted: payee reconcile records the income once it l
   const b = w.signer.pay(ask(w.payee), { settle: 'payee' });
   w.chain.state.dropSends = true;
   w.chain.state.offlineAfterSend = true;
-  assert.equal(w.payee.acceptAuthorization({ request: b.intent.request, payment: b.payment, proof: b.proof }).code, 'SETTLEMENT_UNRESOLVED');
+  assert.equal(w.payee.acceptAuthorization({ request: b.intent.request, payment: b.payment, receipt: b.receipt }).code, 'SETTLEMENT_UNRESOLVED');
   w.chain.state.offline = false;
   w.chain.advance(600);
   assert.equal(w.payee.reconcile()[0].status, 'aborted');
@@ -281,7 +289,7 @@ test('payee settlement interrupted: payee reconcile records the income once it l
 test('review fixes: a shared authorization that fails before sending is not aborted; a third party can still settle it', () => {
   const w = world({ sellerEth: 0n });
   const auth = w.signer.pay(ask(w.payee), { settle: 'payee' });
-  const r = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, proof: auth.proof });
+  const r = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, receipt: auth.receipt });
   assert.equal(r.code, 'SETTLEMENT_UNRESOLVED');
   assert.equal(r.reason, 'INSUFFICIENT_GAS');
   assert.equal(w.sellerHome.readLedger().some((e) => e.kind === 'settle-aborted'), false);
@@ -307,7 +315,7 @@ test('review fixes: a bogus block hint from the payer cannot hide a settled tran
     const payment = { ...auth.payment, blockHint };
     const home = w.sellerHome;
     const before = home.readLedger().length;
-    const r = w.payee.acceptAuthorization({ request: auth.intent.request, payment, proof: auth.proof });
+    const r = w.payee.acceptAuthorization({ request: auth.intent.request, payment, receipt: auth.receipt });
     assert.ok(r.ok || r.code === 'REPLAY', `${blockHint}: ${r.code}`);
     assert.ok(home.readLedger().length >= before);
   }
@@ -320,17 +328,16 @@ test('review fixes: an unresolved contribution is not paid again for the same in
   const request = ask(w.payee, '2000000');
   // The seller earns, then contributes 10% to a project; the first attempt has an unknown outcome.
   const auth = w.signer.pay(request, { settle: 'payee' });
-  const got = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, proof: auth.proof });
+  const got = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, receipt: auth.receipt });
   assert.equal(got.ok, true);
   const project = evm.addressOf(evm.generateSecretKey());
   const t = w.chain.now();
   const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
   const sellerSigner = new Signer({ home: w.sellerHome, adapters: [w.adapter], now: () => new Date(w.chain.now()) });
-  const op = generateKey();
-  setOperator(w.sellerHome, op.id);
+  const op = w.operator;
   w.sellerHome.writeJson('policy.json', createPolicy(op, {
     agent: sellerSigner.identity().id, issued: iso(t - 86400_000), expires: iso(t + 86400_000), mainnet: false, networks: [BASE_SEPOLIA],
-    limits: [{ network: BASE_SEPOLIA, asset: USDC, maxPerPayment: '1000000', maxPerPeriod: '1000000', periodSeconds: 86400 }], payees: ['*'],
+    limits: [{ network: BASE_SEPOLIA, asset: USDC, maxPerPayment: '1000000', maxPerPeriod: '1000000', periodSeconds: 86400 }, FEES], payees: ['*'],
   }));
   w.sellerHome.writeJson('contribution-policy.json', createContributionPolicy(op, {
     agent: sellerSigner.identity().id, issued: iso(t - 86400_000), expires: iso(t + 86400_000),
@@ -348,4 +355,33 @@ test('review fixes: an unresolved contribution is not paid again for the same in
   const [second] = contribute({ signer: sellerSigner, income });
   assert.equal(second.reason, 'ALREADY_CONTRIBUTED');
   assert.equal(w.chain.usdcOf(project), 200_000n);
+});
+
+test('fees count against the mandate: no fee limit, no submission; fees cannot drain the wallet', () => {
+  // A payee whose mandate does not cover fees does not submit, so it pays nothing.
+  const w = world();
+  w.sellerHome.writeJson('policy.json', createPolicy(w.operator, {
+    agent: w.payee.identity().id, issued: w.buyerHome.readJson('policy.json').issued, expires: w.buyerHome.readJson('policy.json').expires,
+    mainnet: false, networks: [BASE_SEPOLIA], limits: [], payees: [],
+  }));
+  const auth = w.signer.pay(ask(w.payee), { settle: 'payee' });
+  const sent = w.chain.state.sent ?? null;
+  assert.equal(w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, receipt: auth.receipt }).code, 'FEES_NOT_ALLOWED');
+  assert.equal(w.chain.usdcOf(w.sellerWallet.address), 0n);
+  assert.equal(w.chain.state.sent ?? null, sent);
+
+  // A payer keeps paying until the next submission's maximum fee no longer fits: never beyond.
+  const v = world({ adapterOptions: { maxFeeWei: 1_000_000_000_000n } });
+  const cap = 3_000_000_000_000n;
+  const policy = v.buyerHome.readJson('policy.json');
+  v.buyerHome.writeJson('policy.json', createPolicy(v.operator, {
+    ...Object.fromEntries(Object.entries(policy).filter(([k]) => !['sig', 'type', 'v'].includes(k))),
+    limits: [policy.limits[0], { network: BASE_SEPOLIA, asset: 'native', maxPerPayment: '0', maxPerPeriod: cap.toString(), periodSeconds: 86400 }],
+  }));
+  let last;
+  for (let i = 0; i < 60 && (!last || last.status === 'paid'); i++) last = v.signer.pay(ask(v.payee, '1000'));
+  assert.deepEqual(last.reasons, ['FEES_NOT_ALLOWED'], JSON.stringify({ status: last.status, fees: v.signer.authority().policy.limits[1] }));
+  const fees = v.signer.authority().policy.limits.find((l) => l.asset === 'native');
+  assert.ok(BigInt(fees.spentInPeriod) <= cap);
+  assert.ok(BigInt(fees.spentInPeriod) > 0n, 'fees paid are counted');
 });

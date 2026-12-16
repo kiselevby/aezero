@@ -92,6 +92,8 @@ test('corrupted local state fails closed', () => {
   fs.writeFileSync(ledger, 'not json\n');
   assert.deepEqual(env.signer.pay(request).reasons, ['CORRUPTED_STATE']);
   fs.rmSync(ledger);
+  assert.deepEqual(env.signer.pay(request).reasons, ['CORRUPTED_STATE'], 'a deleted ledger never resets limits');
+  fs.writeFileSync(ledger, '');
 
   const idFile = env.buyerHome.file('identity.json');
   const identity = JSON.parse(fs.readFileSync(idFile, 'utf8'));
@@ -102,7 +104,7 @@ test('corrupted local state fails closed', () => {
 test('secret files readable by others are refused', () => {
   const env = setup({ adapters: simAdapters(), networks: [SIM_NETWORK] });
   fs.chmodSync(path.join(env.buyerHome.dir, 'secrets', 'identity.key'), 0o644);
-  assert.deepEqual(env.signer.pay(env.payee.request({ network: SIM_NETWORK, amount: '10' })).reasons, ['INSECURE_PERMISSIONS']);
+  assert.deepEqual(env.signer.pay(env.payee.request({ network: SIM_NETWORK, amount: '10' })).reasons, ['INSECURE_STATE']);
 });
 
 test('a stale lock from a dead process is recovered; a live lock times out', () => {

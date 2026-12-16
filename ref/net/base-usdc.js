@@ -254,6 +254,14 @@ export function createBaseUsdc({
     asset,
     domain,
 
+    /** The most this adapter pays in network fees for one submission (SPEC §6). */
+    maxFee: () => ({ asset: 'native', amount: BigInt(maxFeeWei).toString() }),
+
+    /** EVM addresses compare case-insensitively (SPEC Appendix A). */
+    sameAddress(_net, a, b) {
+      try { return evm.sameAddress(a, b); } catch { return false; }
+    },
+
     /** Binds a payment to a request and to the payer's identity key (EIP-3009 nonce). */
     bindReference: (requestDigest, payerId) => evm.bindingNonce(requestDigest, payerId),
 

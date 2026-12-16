@@ -23,7 +23,7 @@ async function world() {
   const adapter = createBaseUsdc({ http: chain.http, now: chain.now, pollMs: 0 });
   const dir = tmpDir();
   const ctx = async (name) => {
-    const c = await createContext({ AEZERO_HOME: path.join(dir, name) }, { extraAdapters: [adapter] });
+    const c = await createContext({ AEZERO_SIGNER: 'local', AEZERO_HOME: path.join(dir, name) }, { extraAdapters: [adapter], now: () => new Date(chain.now()) });
     await call(c, 'identity_init', {});
     const w = await call(c, 'wallet_create', { network: BASE_SEPOLIA });
     return { ...c, address: w.wallet.address };
@@ -32,18 +32,21 @@ async function world() {
   const agent = await ctx('agent');
   const provider = await ctx('provider');
   const project = await ctx('project');
-  // Human operator steps, outside MCP.
+  // Human operator steps, outside MCP. Every mandate covers the network fees its agent pays.
+  const fees = { network: BASE_SEPOLIA, asset: 'native', maxPerPayment: '0', maxPerPeriod: '2000000000000000', periodSeconds: 86400 };
   const operate = (c, limits) => {
     const op = generateKey();
     const identity = setOperator(c.home, op.id);
     c.home.writeJson('policy.json', createPolicy(op, {
       agent: identity.id, issued: iso(Date.now() - 86400_000), expires: iso(Date.now() + 86400_000), mainnet: false,
-      networks: [BASE_SEPOLIA], payees: ['*'], limits: [{ network: BASE_SEPOLIA, asset: USDC, periodSeconds: 86400, ...limits }],
+      networks: [BASE_SEPOLIA], payees: limits ? ['*'] : [],
+      limits: limits ? [{ network: BASE_SEPOLIA, asset: USDC, periodSeconds: 86400, ...limits }, fees] : [fees],
     }));
     return { op, identity };
   };
   operate(customer, { maxPerPayment: '1500000', maxPerPeriod: '3000000' });
   const agentOp = operate(agent, { maxPerPayment: '500000', maxPerPeriod: '1000000' });
+  operate(provider);
   agent.home.writeJson('contribution-policy.json', createContributionPolicy(agentOp.op, {
     agent: agentOp.identity.id, issued: iso(Date.now() - 86400_000), expires: iso(Date.now() + 86400_000),
     rules: [{ project: 'Test project', network: BASE_SEPOLIA, asset: USDC, payTo: project.address, basisPoints: 500, minAmount: '1', maxPerPeriod: '100000', periodSeconds: 2592000 }],
@@ -74,9 +77,9 @@ test('MCP: earn over x402, spend, verify, contribute on Base (simulated chain)',
 
   // Spend: the agent buys from a provider (payer settles), the provider verifies.
   const req = await call(provider, 'payment_request', { network: BASE_SEPOLIA, amount: '250000', asset: USDC, memo: 'dataset' });
-  const prepared = await call(agent, 'payment_prepare', { offer: req.http402Body });
+  const prepared = await call(agent, 'payment_prepare', { offer: req.request });
   assert.equal(prepared.evaluation.decision, 'allow');
-  const paid = await call(agent, 'payment_pay', { offer: req.http402Body });
+  const paid = await call(agent, 'payment_pay', { offer: req.request });
   assert.equal(paid.status, 'paid');
   const verified = await call(provider, 'payment_verify', { receipt: paid.receipt });
   assert.equal(verified.ok, true);
@@ -90,7 +93,7 @@ test('MCP: earn over x402, spend, verify, contribute on Base (simulated chain)',
 
   // Limits hold through MCP; status and balances read back.
   const big = await call(provider, 'payment_request', { network: BASE_SEPOLIA, amount: '750000', asset: USDC });
-  assert.deepEqual((await call(agent, 'payment_pay', { offer: big.http402Body })).reasons, ['OVER_PAYMENT_LIMIT']);
+  assert.deepEqual((await call(agent, 'payment_pay', { offer: big.request })).reasons, ['OVER_PAYMENT_LIMIT']);
   const status = await call(agent, 'payment_status', { request: offer.digest, reconcile: true });
   assert.equal(status.asPayee, 'received');
   const bal = await call(agent, 'wallet_balance', { network: BASE_SEPOLIA, asset: USDC });
@@ -98,10 +101,10 @@ test('MCP: earn over x402, spend, verify, contribute on Base (simulated chain)',
 });
 
 test('MCP: x402 tools are refused when no EVM test network is enabled, and mainnet cannot be enabled', async () => {
-  const c = await createContext({ AEZERO_HOME: path.join(tmpDir(), 'plain') });
+  const c = await createContext({ AEZERO_SIGNER: 'local', AEZERO_HOME: path.join(tmpDir(), 'plain') });
   assert.equal((await call(c, 'x402_pay', { paymentRequired: 'e30=' })).error.code, 'X402_DISABLED');
   assert.ok(!c.adapters.some((a) => a.networks.some((n) => n.network === 'eip155:8453')));
-  const b = await createContext({ AEZERO_HOME: path.join(tmpDir(), 'base'), AEZERO_BASE_SEPOLIA: '1' });
+  const b = await createContext({ AEZERO_SIGNER: 'local', AEZERO_HOME: path.join(tmpDir(), 'base'), AEZERO_BASE_SEPOLIA: '1' });
   assert.deepEqual(b.adapters.flatMap((a) => a.networks.map((n) => n.network)).filter((n) => n.startsWith('eip155:')), ['eip155:84532']);
   assert.equal((await call(b, 'wallet_create', { network: 'eip155:8453' })).isError, true);
 });

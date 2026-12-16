@@ -69,12 +69,14 @@ export function parties({ dir = defaultDir(), adapter, now = () => new Date() })
     const payee = new Payee({ home, adapters, now });
     let wallet = signer.identity().wallets?.find((w) => w.network === BASE_SEPOLIA);
     if (!wallet) wallet = signer.createWallet(BASE_SEPOLIA);
-    if (limits) {
+    // Every party's mandate covers the network fees it pays; spenders also get a USDC limit.
+    const fees = { network: BASE_SEPOLIA, asset: 'native', maxPerPayment: '0', maxPerPeriod: '2000000000000000', periodSeconds: 86400 };
+    if (!fs.existsSync(home.file('policy.json')) || limits) {
       home.writeJson('policy.json', createPolicy(operator, {
         agent: identity.id, issued: new Date(Date.now() - day).toISOString().replace(/\.\d+Z$/, 'Z'),
         expires: new Date(Date.now() + 30 * day).toISOString().replace(/\.\d+Z$/, 'Z'),
-        mainnet: false, networks: [BASE_SEPOLIA], payees: ['*'],
-        limits: [{ network: BASE_SEPOLIA, asset: USDC, ...limits }],
+        mainnet: false, networks: [BASE_SEPOLIA], payees: limits ? ['*'] : [],
+        limits: limits ? [{ network: BASE_SEPOLIA, asset: USDC, ...limits }, fees] : [fees],
       }));
     }
     return { name, home, operator, identity: signer.identity(), signer, payee, wallet };

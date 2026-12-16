@@ -126,10 +126,10 @@ export function verifyContribution(record, adapters) {
   // With a payer-binding adapter the reference also proves that `agent` made the payment.
   const reference = referenceFor(adapter, digest(record.request), record.agent);
   const tx = adapter.confirm({ ...record.settlement, reference });
-  if (!tx) return { ok: false, code: 'SETTLEMENT_NOT_FOUND' };
+  if (!tx) return { ok: false, code: 'NOT_SETTLED' };
   if (tx.to !== request.payTo || tx.asset !== request.asset || amount(tx.amount) < amount(request.amount)) {
-    return { ok: false, code: 'SETTLEMENT_MISMATCH' };
+    return { ok: false, code: 'NOT_SETTLED' };
   }
-  if (tx.reference !== reference) return { ok: false, code: 'SETTLEMENT_NOT_BOUND' };
+  if (tx.reference !== reference) return { ok: false, code: 'WRONG_REFERENCE' };
   return { ok: true };
 }

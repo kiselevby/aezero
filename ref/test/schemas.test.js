@@ -48,11 +48,11 @@ test('documents from a full payment flow match the schemas', () => {
   const env = setup({ adapters: simAdapters(), networks: [SIM_NETWORK], policy: { payees: [] } });
   const request = env.payee.request({ network: SIM_NETWORK, amount: '100', memo: 'm' });
   const pending = env.signer.pay(request);
-  const { intent } = pending.approvalRequest;
+  const { intent } = pending;
   const approval = createApproval(env.operator, intent, { expires: Date.parse('2026-01-10T00:10:00Z') });
   const paid = env.signer.pay(request, { intent, approval });
   const broke = env.signer.pay(env.payee.request({ network: SIM_NETWORK, amount: '100' }), {});
-  for (const doc of [request, pending.approvalRequest, intent, approval, paid.receipt, env.signer.identity(),
+  for (const doc of [request, pending.operatorRequest, intent, approval, paid.receipt, env.signer.identity(),
     env.buyerHome.readJson('policy.json')]) byType(doc);
   assert.ok(broke.status);
 });

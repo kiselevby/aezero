@@ -71,7 +71,7 @@ test('contributes a verifiable share to an operator-chosen recipient, within cap
   assert.equal(verifyContribution(tampered, env.signer.adapters).code, 'INVALID_SIGNATURE');
   const attacker = generateKey();
   const forged = signDoc({ ...first.record, agent: attacker.id, request: { ...first.record.request, id: 'ZZZZZZZZZZZZZZZZZZZZZZ' } }, attacker);
-  assert.equal(verifyContribution(forged, env.signer.adapters).code, 'SETTLEMENT_NOT_BOUND');
+  assert.equal(verifyContribution(forged, env.signer.adapters).code, 'WRONG_REFERENCE');
 });
 
 test('a policy not signed by the operator is ignored', async () => {

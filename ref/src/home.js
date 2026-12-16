@@ -74,7 +74,7 @@ export class Home {
   readSecret(rel) {
     const p = path.join(this.dir, 'secrets', rel);
     for (const target of new Set([path.join(this.dir, 'secrets'), path.dirname(p), p])) {
-      if ((fs.statSync(target).mode & 0o077) !== 0) throw new ProtocolError('INSECURE_PERMISSIONS', path.basename(target));
+      if ((fs.statSync(target).mode & 0o077) !== 0) throw new ProtocolError('INSECURE_STATE', path.basename(target));
     }
     return fs.readFileSync(p, 'utf8');
   }

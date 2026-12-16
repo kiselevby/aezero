@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import {
-  Home, createIdentity, setOperator, generateKey, createPolicy, Signer, Payee, paymentRequired402, extractFrom402,
+  Home, createIdentity, setOperator, generateKey, createPolicy, Signer, Payee,
 } from '../src/index.js';
 import { createSimLedger, SIM_NETWORK } from '../src/adapters/sim-ledger.js';
 import { createContributionPolicy, contribute, verifyContribution } from '../ext/contribution.js';
@@ -57,9 +57,9 @@ export function runBootstrap({ dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aeze
 
   // 1. Earn: the agent sells a digital service (a SHA-256 notarization of submitted text).
   const job = 'Quarterly report, final version';
-  const offer = paymentRequired402(agent.payee.request({ network: SIM_NETWORK, amount: '40', memo: 'notarize: sha256 of submitted text' }));
+  const offer = (agent.payee.request({ network: SIM_NETWORK, amount: '40', memo: 'notarize: sha256 of submitted text' }));
   tick();
-  const paid = customer.signer.pay(extractFrom402(JSON.stringify(offer)).raw);
+  const paid = customer.signer.pay(JSON.parse(JSON.stringify(offer)));
   const accepted = agent.payee.verifyReceipt(paid.receipt);
   const delivered = accepted.ok ? createHash('sha256').update(job).digest('hex') : null;
   step('earned', { payment: paid.status, verifiedByAgent: accepted.ok, delivered: Boolean(delivered), agentBalance: balance(agent) });

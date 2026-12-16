@@ -6,7 +6,7 @@
  *   carries its signed `aezero/request`, so AEZERO clients can verify who asks for payment.
  * - An AEZERO client pays any x402 `exact` requirement on a supported network: the operator's
  *   policy decides first, the authorization nonce binds the payment to the request and to the
- *   payer's identity, and an `aezero/payment-proof` is attached for AEZERO payees.
+ *   payer's identity, and the payer's `aezero/receipt` is attached for AEZERO payees.
  * - An AEZERO payee settles the authorization itself. No facilitator is required.
  *
  * Headers are base64 (standard alphabet) of UTF-8 JSON, as in the x402 v2 HTTP transport.
@@ -21,7 +21,7 @@ export const X402_VERSION = 2;
 const AEZERO_SCHEMA = {
   $schema: 'https://json-schema.org/draft/2020-12/schema',
   type: 'object',
-  properties: { protocol: { const: 'aezero/1' }, request: { type: 'object' }, proof: { type: 'object' } },
+  properties: { protocol: { const: 'aezero/1' }, request: { type: 'object' }, receipt: { type: 'object' } },
   required: ['protocol'],
 };
 
@@ -104,7 +104,7 @@ export function payRequirement({ signer, paymentRequired: pr, now = signer.now()
   if (result.status !== 'authorized') return result;
 
   const extensions = { ...(pr.extensions ?? {}) };
-  if (offered) extensions.aezero = { ...pr.extensions.aezero, info: { ...pr.extensions.aezero.info, proof: result.proof } };
+  if (offered) extensions.aezero = { ...pr.extensions.aezero, info: { ...pr.extensions.aezero.info, receipt: result.receipt } };
   const payload = {
     x402Version: X402_VERSION,
     resource: pr.resource,
@@ -139,8 +139,8 @@ export function settlePayment({ payee, header, expect, allowUnbound = true }) {
   }
   const auth = payload.payload?.authorization;
   const payment = { network: payload.accepted.network, authorization: auth, signature: payload.payload?.signature };
-  const proof = payload.extensions?.aezero?.info?.proof;
-  const r = payee.acceptAuthorization({ request: requestDigest, payment, proof, allowUnbound });
+  const receipt = payload.extensions?.aezero?.info?.receipt;
+  const r = payee.acceptAuthorization({ request: requestDigest, payment, receipt, allowUnbound });
   if (!r.ok) return failure(r.code, payment.network, auth?.from);
   const response = { success: true, transaction: r.tx, network: payment.network, payer: r.from, amount: String(auth.value) };
   return { ...r, response, header: encodeHeader(response) };

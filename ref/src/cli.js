@@ -1,16 +1,21 @@
 #!/usr/bin/env node
 /**
- * Minimal command-line interface. Prints JSON with public data only; never prints
- * secrets. Uses the simulated network `aezsim:testnet`, whose state file is set by
- * AEZERO_SIM_STATE (default: <home>/sim-network.json). No real funds are involved.
+ * Command-line interface. Prints JSON with public data only; never prints secrets.
+ *
+ * Agent commands reach the signer through signer/client.js: the isolated signer when one is
+ * installed, otherwise a local signer in AEZERO_HOME (test networks only). The simulated
+ * network `aezsim:testnet` state file is AEZERO_SIM_STATE (default <home>/sim-network.json).
+ *
+ * Operator commands use an operator key file and run where that key lives: never in the
+ * agent's account (SPEC §3.6 I7).
  */
 import fs from 'node:fs';
-import path from 'node:path';
 import {
-  Home, createIdentity, loadIdentity, setOperator, addTrusted, generateKey, keyFromSeed,
-  createPolicy, createApproval, Signer, Payee, digestBytes, extractFrom402,
+  Home, setOperator, generateKey, keyFromSeed, createPolicy, createApproval, digestBytes, parse,
+  verifyDoc,
 } from './index.js';
-import { createSimLedger } from './adapters/sim-ledger.js';
+import { connect } from '../signer/client.js';
+import { defaultMandate, describeMandate } from '../signer/mandate.js';
 
 const [command, ...args] = process.argv.slice(2);
 if (command === 'mcp') {
@@ -19,47 +24,81 @@ if (command === 'mcp') {
   await serve();
   process.exit(0);
 }
-const home = new Home();
-const simState = process.env.AEZERO_SIM_STATE ?? path.join(home.dir, 'sim-network.json');
-const adapters = [createSimLedger({ statePath: simState })];
 const out = (v) => process.stdout.write(`${JSON.stringify(v, null, 2)}\n`);
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const operatorKey = (file) => keyFromSeed(Buffer.from(fs.readFileSync(file, 'utf8').trim(), 'hex'));
+let client;
+const signer = async () => (client ??= await connect());
 
 const commands = {
-  init: () => out(createIdentity(home)),
-  show: () => out(loadIdentity(home)),
-  wallet: (network = 'aezsim:testnet') => out(new Signer({ home, adapters }).createWallet(network)),
-  'set-operator': (id) => out(setOperator(home, id)),
-  'trust-add': (file, kind = 'spec') => out(addTrusted(home, { digest: digestBytes(fs.readFileSync(file)), kind })),
+  // Agent commands.
+  init: async () => out((await signer()).call('identity.init')),
+  show: async () => out((await signer()).call('identity.get')),
+  info: async () => out({ mode: (await signer()).mode, ...(await signer()).call('signer.info') }),
+  wallet: async (network = 'aezsim:testnet') => out((await signer()).call('wallet.create', { network })),
+  balance: async (network) => out((await signer()).call('wallet.balances', network ? { network } : {})),
+  authority: async () => out((await signer()).call('authority')),
+  request: async (amount, memo, network = 'aezsim:testnet') => out((await signer()).call('payment.request', { network, amount, ...(memo ? { memo } : {}) })),
+  prepare: async (file) => out((await signer()).call('payment.prepare', { offer: readJson(file) })),
+  pay: async (file, intentFile, approvalFile) => out((await signer()).call('payment.pay', {
+    offer: readJson(file), ...(intentFile ? { intent: readJson(intentFile), approval: readJson(approvalFile) } : {}),
+  })),
+  verify: async (file) => out((await signer()).call('payment.verify', { receipt: readJson(file) })),
+  status: async (request, reconcile) => out((await signer()).call('payment.status', { request, reconcile: reconcile === 'reconcile' })),
+  'mandate-request': async (draftFile) => out((await signer()).call('mandate.request', { draft: draftFile ? readJson(draftFile) : {} })),
+  'mandate-install': async (file) => out((await signer()).call('mandate.install', { policy: readJson(file) })),
   digest: (file) => out(digestBytes(fs.readFileSync(file))),
-  request: (amount, memo) => out(new Payee({ home, adapters }).request({ network: 'aezsim:testnet', amount, memo })),
-  pay: (file, intentFile, approvalFile) => {
-    const input = readJson(file);
-    const request = input.extensions ? extractFrom402(input).raw : input;
-    const opts = intentFile ? { intent: readJson(intentFile), approval: readJson(approvalFile) } : {};
-    out(new Signer({ home, adapters }).pay(request, opts));
+
+  // Local signer only: bind the operator key (the isolated signer is set up by its installer).
+  'set-operator': (id) => out(setOperator(new Home(), id)),
+  'sim-mint': async (address, amount) => {
+    const c = await signer();
+    if (c.mode !== 'local') throw Object.assign(new Error('sim-mint needs a local signer'), { code: 'LOCAL_ONLY' });
+    c.adapters[0].mint(address, 'native', amount);
+    out({ minted: amount, address });
   },
-  verify: (file) => out(new Payee({ home, adapters }).verifyReceipt(readJson(file))),
-  // Operator commands. Run them where the operator key lives, never inside the agent's home.
+
+  // Operator commands. Run them where the operator key lives, never in the agent's account.
   'operator-keygen': (file) => {
     const key = generateKey();
     fs.writeFileSync(file, key.seed.toString('hex'), { mode: 0o600, flag: 'wx' });
     out({ operator: key.id });
   },
+  /** Reviews an agent's mandate request (operatorRequest file) and signs it, or the default template. */
+  // The limits always come from the operator's default template; the agent's draft is only shown.
+  'operator-sign': async (keyFile, requestFile, flag) => {
+    const req = readJson(requestFile);
+    const { doc } = parse('aezero/operator-request', req);
+    if (doc.kind !== 'mandate' || !verifyDoc(req, doc.agent)) throw Object.assign(new Error('not a mandate request signed by its agent'), { code: 'INVALID_REQUEST' });
+    const fields = defaultMandate({ agent: doc.agent, wallets: doc.wallets });
+    process.stderr.write(`${describeMandate(fields)}\n`);
+    if (flag !== '--yes' && !(await confirm('Sign this mandate? [y/N] '))) throw Object.assign(new Error('not signed'), { code: 'CANCELLED' });
+    out(createPolicy(operatorKey(keyFile), fields));
+  },
   'operator-policy': (keyFile, fieldsFile) => out(createPolicy(operatorKey(keyFile), readJson(fieldsFile))),
   'operator-approve': (keyFile, intentFile, minutes = '10') => out(
     createApproval(operatorKey(keyFile), readJson(intentFile), { expires: Date.now() + Number(minutes) * 60000 }),
   ),
-  'sim-mint': (address, amount) => { adapters[0].mint(address, 'native', amount); out({ minted: amount, address }); },
 };
+
+/** Asks on the terminal itself, not on stdin, so that piped input cannot answer for the operator. */
+async function confirm(question) {
+  let fd;
+  try { fd = fs.openSync('/dev/tty', 'r+'); } catch { return false; }
+  try {
+    fs.writeSync(fd, question);
+    const buf = Buffer.alloc(16);
+    const n = fs.readSync(fd, buf, 0, 16, null);
+    return /^y(es)?$/i.test(buf.subarray(0, n).toString('utf8').trim());
+  } finally { fs.closeSync(fd); }
+}
 
 if (!commands[command]) {
   process.stderr.write(`usage: aezero <${[...Object.keys(commands), 'mcp'].join('|')}> [args]\n`);
   process.exit(2);
 }
 try {
-  commands[command](...args);
+  await commands[command](...args);
 } catch (err) {
   process.stderr.write(`${err.code ?? 'ERROR'}: ${err.message}\n`);
   process.exit(1);

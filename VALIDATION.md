@@ -179,3 +179,30 @@ Accepted under T14, where the network node is trusted:
 
 - A node can report an unbounded fee. Fees above 0.1 XLM are now refused.
 - The ambiguity loop can hold the signer lock for several minutes.
+
+## 0.2.0-beta (in development, unreleased): Base Sepolia and x402
+
+**Not audited. Test networks only.** Everything below is internal to the project.
+
+| Check | Result |
+|---|---|
+| Offline tests (`cd ref && npm test`) | 114 passing, including a simulated EIP-3009 chain (`test/fake-evm.js`): T26, replay, double settlement, front-running, dropped and ambiguous transactions, fee cap, wrong chain, mainnet refusal |
+| `ref/net/evm.js` against viem (random inputs) | 352/352 agree: addresses, EIP-712 digests, signatures, recovery, signed EIP-1559 transactions |
+| `spec/vectors-evm.json` checked with viem | 7/7 |
+| Offline interoperability with the official x402 SDK 2.34.0 (`interop/x402/`) | 5/5: official client → AEZERO payee; AEZERO client → official `@x402/express` server with the SDK facilitator; replay rejected; operator policy applied. Recorded in `evidence/interop/` |
+| Live run on Base Sepolia | **Not done yet** (needs test ETH and test USDC) |
+| Live interoperability with independent x402 services | **Not done yet** |
+
+Internal adversarial review of the new code (one reviewer, same project):
+
+| # | Finding | Status |
+|---|---|---|
+| 1 | A payee recorded `settle-aborted` after failures before sending, although the payer or a third party could still submit the authorization | Fixed: aborted only after proved expiry; regression test |
+| 2 | A contribution with an unknown outcome could be paid again for the same income | Fixed: attempts recorded and counted; regression test |
+| 3 | The x402 server settled whichever issued request the client named | Fixed: the server states the expected request (`expect`); regression test |
+| 4 | Unchecked validity window and block hint from the payer; pending authorizations stopped counting after the period | Fixed; regression tests |
+| 5 | Open settlements decided by second-resolution timestamps | Fixed: ledger order and reference |
+| 6 | Lookups not network-checked; RPC errors escaped from verification | Fixed |
+| 7 | Some address comparisons are case-sensitive in the core | Open (low): the adapters and the x402 binding produce checksummed addresses |
+| 8 | A payer can make the payee's submission revert (payee loses the fee) | Open (low): bounded by the fee cap, once per request |
+| 9 | A single RPC endpoint is trusted for outcomes | Open by design (T31): use your own node or compare several |

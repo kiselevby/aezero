@@ -130,6 +130,50 @@ export const OPERATOR_REQUEST_FIELDS = {
   mandate: ['draft', 'wallets'],
 };
 
+/**
+ * JSON.parse that also rejects duplicate object keys (SPEC §1.1), which JSON.parse would
+ * silently resolve. Throws ProtocolError('INVALID_DOCUMENT').
+ */
+export function parseJson(text) {
+  let value;
+  try { value = JSON.parse(text); } catch { throw new ProtocolError('INVALID_DOCUMENT', 'not JSON'); }
+  // JSON.parse accepted the text, so it is well-formed: a light scan finds each object's keys.
+  const stack = [];
+  let i = 0;
+  let expectKey = false;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"') {
+      let j = i + 1;
+      while (text[j] !== '"') j += text[j] === '\\' ? 2 : 1;
+      if (expectKey) {
+        const key = JSON.parse(text.slice(i, j + 1));
+        const keys = stack[stack.length - 1];
+        if (keys.has(key)) throw new ProtocolError('INVALID_DOCUMENT', 'duplicate key');
+        keys.add(key);
+        expectKey = false;
+      }
+      i = j + 1;
+      continue;
+    }
+    if (c === '{') { stack.push(new Set()); expectKey = true; } else if (c === '[') stack.push(null);
+    else if (c === '}' || c === ']') stack.pop();
+    else if (c === ',') expectKey = stack[stack.length - 1] instanceof Set;
+    i++;
+  }
+  return value;
+}
+
+/** True if every string and key in `v` is well-formed UTF-16 and every number a safe integer (SPEC §1.1). */
+function wellFormed(v, depth = 0) {
+  if (depth > 64) return false;
+  if (typeof v === 'string') return v.isWellFormed();
+  if (typeof v === 'number') return Number.isSafeInteger(v);
+  if (Array.isArray(v)) return v.every((x) => wellFormed(x, depth + 1));
+  if (v !== null && typeof v === 'object') return Object.entries(v).every(([k, x]) => k.isWellFormed() && wellFormed(x, depth + 1));
+  return true;
+}
+
 function isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
 }
@@ -173,12 +217,11 @@ function sanitizeObject(schema, raw, path, ignored, errors) {
  */
 export function parse(type, input) {
   let raw = input;
-  if (typeof raw === 'string') {
-    try { raw = JSON.parse(raw); } catch { throw new ProtocolError('INVALID_DOCUMENT', 'not JSON'); }
-  }
+  if (typeof raw === 'string') raw = parseJson(raw);
   const schema = SCHEMAS[type];
   if (!schema) throw new ProtocolError('UNKNOWN_TYPE', type);
   if (!isPlainObject(raw)) throw new ProtocolError('INVALID_DOCUMENT', 'not an object');
+  if (!wellFormed(raw)) throw new ProtocolError('INVALID_DOCUMENT', 'unpaired surrogate, non-integer number, or too deep');
   if (raw.type !== type) throw new ProtocolError('INVALID_DOCUMENT', `expected type ${type}`);
   if (raw.v !== 1) throw new ProtocolError('UNSUPPORTED_VERSION', String(raw.v));
   const ignored = [];

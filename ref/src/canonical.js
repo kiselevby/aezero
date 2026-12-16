@@ -9,6 +9,7 @@ export function canonicalize(value) {
     case 'boolean':
       return value ? 'true' : 'false';
     case 'string':
+      if (!value.isWellFormed()) throw new TypeError('unpaired UTF-16 surrogate');
       return JSON.stringify(value);
     case 'number':
       if (!Number.isSafeInteger(value)) throw new TypeError('canonical JSON allows safe integers only');
@@ -18,6 +19,7 @@ export function canonicalize(value) {
       const proto = Object.getPrototypeOf(value);
       if (proto !== Object.prototype && proto !== null) throw new TypeError('canonical JSON allows plain objects only');
       const keys = Object.keys(value).sort();
+      for (const k of keys) if (!k.isWellFormed()) throw new TypeError('unpaired UTF-16 surrogate');
       return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalize(value[k])}`).join(',')}}`;
     }
     default:

@@ -214,6 +214,67 @@
         }
       },
       "digest": "sha256:34332efa2e14d0488507089683166baa9cbf48ecdf33cc3aa8cfd3aacc0b8e6a"
+    },
+    {
+      "name": "receipt-payee-settled",
+      "signer": "agent",
+      "signingInput": "{\"created\":\"2026-01-10T00:00:10Z\",\"payer\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"request\":\"sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588\",\"settlement\":{\"from\":\"0x1111111111111111111111111111111111111111\",\"network\":\"eip155:84532\",\"nonce\":\"0xabababababababababababababababababababababababababababababababab\"},\"type\":\"aezero/receipt\",\"v\":1}",
+      "signed": {
+        "type": "aezero/receipt",
+        "v": 1,
+        "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+        "payer": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+        "settlement": {
+          "network": "eip155:84532",
+          "from": "0x1111111111111111111111111111111111111111",
+          "nonce": "0xabababababababababababababababababababababababababababababababab"
+        },
+        "created": "2026-01-10T00:00:10Z",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "value": "vH2axL0jP814lK5OXSwS827PTZeepsF-a0aDWnGSIZnOr-mMlTxXL_ZBPAWjse7K8MlNriZ1xiycL4XkELWgCQ"
+        }
+      },
+      "digest": "sha256:42a92cff449add717a83414855876bc8ab81f84002a4947778ee4049234b9585"
+    },
+    {
+      "name": "operator-request",
+      "signer": "agent",
+      "signingInput": "{\"agent\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"created\":\"2026-01-10T00:00:00Z\",\"intent\":{\"agent\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"amount\":\"250\",\"asset\":\"native\",\"created\":\"2026-01-10T00:00:00Z\",\"id\":\"BBBBBBBBBBBBBBBBBBBBBB\",\"network\":\"aezsim:testnet\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"request\":\"sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"value\":\"Va9pEtTIE8iobFj9K-W4qJ1MPtrJFaNoZh8K6gZ4wa10aU4cOZ42SjwRiDbVZfutO_Bd8jrSUi8OT5XcM6_YBA\"},\"type\":\"aezero/intent\",\"v\":1},\"kind\":\"approval\",\"reasons\":[\"OVER_APPROVAL_THRESHOLD\"],\"type\":\"aezero/operator-request\",\"v\":1}",
+      "signed": {
+        "type": "aezero/operator-request",
+        "v": 1,
+        "kind": "approval",
+        "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "BBBBBBBBBBBBBBBBBBBBBB",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "aezsim:testnet",
+          "asset": "native",
+          "amount": "250",
+          "payTo": "aezsim10000000000000000000000000000000000000000",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "Va9pEtTIE8iobFj9K-W4qJ1MPtrJFaNoZh8K6gZ4wa10aU4cOZ42SjwRiDbVZfutO_Bd8jrSUi8OT5XcM6_YBA"
+          }
+        },
+        "reasons": [
+          "OVER_APPROVAL_THRESHOLD"
+        ],
+        "created": "2026-01-10T00:00:00Z",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "value": "deBv57bT0h3bWcGLKLSCsAD9YlgTMx9g5WLl3pl0EkW4zT0Uvgan8BDX-x3FxZEJuxFFPUqhahKi72hLBshdCA"
+        }
+      },
+      "digest": "sha256:5ff52d06345691015fd9e8544d6ba83f544f72530a99d22d15a7cb8b22611bc8"
     }
   ],
   "evaluation": {
@@ -245,6 +306,7 @@
       {
         "name": "allow",
         "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
         "intent": {
           "type": "aezero/intent",
           "v": 1,
@@ -308,6 +370,7 @@
       {
         "name": "over payment limit",
         "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
         "intent": {
           "type": "aezero/intent",
           "v": 1,
@@ -373,6 +436,7 @@
       {
         "name": "over period limit",
         "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
         "intent": {
           "type": "aezero/intent",
           "v": 1,
@@ -448,6 +512,7 @@
       {
         "name": "payee not allowed",
         "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
         "intent": {
           "type": "aezero/intent",
           "v": 1,
@@ -513,6 +578,7 @@
       {
         "name": "over approval threshold",
         "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
         "intent": {
           "type": "aezero/intent",
           "v": 1,
@@ -578,6 +644,7 @@
       {
         "name": "network not allowed",
         "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
         "intent": {
           "type": "aezero/intent",
           "v": 1,
@@ -643,6 +710,7 @@
       {
         "name": "mainnet disabled",
         "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
         "intent": {
           "type": "aezero/intent",
           "v": 1,
@@ -708,6 +776,7 @@
       {
         "name": "asset not allowed",
         "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
         "intent": {
           "type": "aezero/intent",
           "v": 1,
@@ -773,6 +842,7 @@
       {
         "name": "policy expired",
         "now": "2026-03-01T00:00:00Z",
+        "isolated": false,
         "intent": {
           "type": "aezero/intent",
           "v": 1,
@@ -838,6 +908,7 @@
       {
         "name": "no policy",
         "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
         "intent": {
           "type": "aezero/intent",
           "v": 1,
@@ -863,7 +934,1216 @@
             "NO_POLICY"
           ]
         }
+      },
+      {
+        "name": "policy expires exactly now",
+        "now": "2026-02-01T00:00:00Z",
+        "isolated": false,
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "MMMMMMMMMMMMMMMMMMMMMM",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "aezsim:testnet",
+          "asset": "native",
+          "amount": "250",
+          "payTo": "aezsim10000000000000000000000000000000000000000",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "CSkSf71LbMxXYDb-NCVIB35NCaLmGvw_X105ZFoujSBPEbOkCbdzywBJFQAWKVR-SkXZTtSOOHPKNxIYFGB6AQ"
+          }
+        },
+        "policy": {
+          "type": "aezero/policy",
+          "v": 1,
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "issued": "2026-01-01T00:00:00Z",
+          "expires": "2026-02-01T00:00:00Z",
+          "mainnet": false,
+          "networks": [
+            "aezsim:testnet",
+            "eip155:1"
+          ],
+          "limits": [
+            {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "maxPerPayment": "1000",
+              "maxPerPeriod": "1500",
+              "periodSeconds": 86400,
+              "approvalAbove": "500"
+            },
+            {
+              "network": "eip155:1",
+              "asset": "native",
+              "maxPerPayment": "1",
+              "maxPerPeriod": "1",
+              "periodSeconds": 86400
+            }
+          ],
+          "payees": [
+            "aezsim10000000000000000000000000000000000000000"
+          ],
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw",
+            "value": "WDen1pWlqqzCOEQiDLl53qbgxHLBZuNcu4wyUroTZr5IyejXxAHUqnO00CkpY1QYDImmWxf6ut6qYf815laMDw"
+          }
+        },
+        "ledger": [],
+        "expected": {
+          "decision": "deny",
+          "reasons": [
+            "NO_POLICY"
+          ]
+        }
+      },
+      {
+        "name": "policy issued exactly now",
+        "now": "2026-01-01T00:00:00Z",
+        "isolated": false,
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "NNNNNNNNNNNNNNNNNNNNNN",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "aezsim:testnet",
+          "asset": "native",
+          "amount": "250",
+          "payTo": "aezsim10000000000000000000000000000000000000000",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "ciNQpmyEWHt-e-xpIa9mK5oZQIYXNaGPBrf1gaLOUX6eDJJCQmYNpg05wvbLEWzPyCSr_u4ewIqOwOkGPrHTBg"
+          }
+        },
+        "policy": {
+          "type": "aezero/policy",
+          "v": 1,
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "issued": "2026-01-01T00:00:00Z",
+          "expires": "2026-02-01T00:00:00Z",
+          "mainnet": false,
+          "networks": [
+            "aezsim:testnet",
+            "eip155:1"
+          ],
+          "limits": [
+            {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "maxPerPayment": "1000",
+              "maxPerPeriod": "1500",
+              "periodSeconds": 86400,
+              "approvalAbove": "500"
+            },
+            {
+              "network": "eip155:1",
+              "asset": "native",
+              "maxPerPayment": "1",
+              "maxPerPeriod": "1",
+              "periodSeconds": 86400
+            }
+          ],
+          "payees": [
+            "aezsim10000000000000000000000000000000000000000"
+          ],
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw",
+            "value": "WDen1pWlqqzCOEQiDLl53qbgxHLBZuNcu4wyUroTZr5IyejXxAHUqnO00CkpY1QYDImmWxf6ut6qYf815laMDw"
+          }
+        },
+        "ledger": [],
+        "expected": {
+          "decision": "allow",
+          "reasons": []
+        }
+      },
+      {
+        "name": "unresolved pending counts",
+        "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "OOOOOOOOOOOOOOOOOOOOOO",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "aezsim:testnet",
+          "asset": "native",
+          "amount": "400",
+          "payTo": "aezsim10000000000000000000000000000000000000000",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "0kKr4HH5IJbRQfJNjI4Rhm2AwmOz3gyI8sD-p7SxEzHrpq3LQbYEkniB4C7umH7eVoJw1O8eRXa95RDbZ4YhBw"
+          }
+        },
+        "policy": {
+          "type": "aezero/policy",
+          "v": 1,
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "issued": "2026-01-01T00:00:00Z",
+          "expires": "2026-02-01T00:00:00Z",
+          "mainnet": false,
+          "networks": [
+            "aezsim:testnet",
+            "eip155:1"
+          ],
+          "limits": [
+            {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "maxPerPayment": "1000",
+              "maxPerPeriod": "1500",
+              "periodSeconds": 86400,
+              "approvalAbove": "500"
+            },
+            {
+              "network": "eip155:1",
+              "asset": "native",
+              "maxPerPayment": "1",
+              "maxPerPeriod": "1",
+              "periodSeconds": 86400
+            }
+          ],
+          "payees": [
+            "aezsim10000000000000000000000000000000000000000"
+          ],
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw",
+            "value": "WDen1pWlqqzCOEQiDLl53qbgxHLBZuNcu4wyUroTZr5IyejXxAHUqnO00CkpY1QYDImmWxf6ut6qYf815laMDw"
+          }
+        },
+        "ledger": [
+          {
+            "at": "2026-01-09T12:00:00Z",
+            "kind": "pending",
+            "intent": {
+              "id": "P1",
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "amount": "1200"
+            }
+          }
+        ],
+        "expected": {
+          "decision": "deny",
+          "reasons": [
+            "OVER_PERIOD_LIMIT"
+          ]
+        }
+      },
+      {
+        "name": "aborted pending does not count",
+        "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "PPPPPPPPPPPPPPPPPPPPPP",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "aezsim:testnet",
+          "asset": "native",
+          "amount": "400",
+          "payTo": "aezsim10000000000000000000000000000000000000000",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "MlSu-YhcNTZC_7h1axd5zhd4FSCi4Y6-XSLwlvw3m8B_aZvRYufOMVgVuCwmMvdF-__KGKu4gmEZY5op7rF_DQ"
+          }
+        },
+        "policy": {
+          "type": "aezero/policy",
+          "v": 1,
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "issued": "2026-01-01T00:00:00Z",
+          "expires": "2026-02-01T00:00:00Z",
+          "mainnet": false,
+          "networks": [
+            "aezsim:testnet",
+            "eip155:1"
+          ],
+          "limits": [
+            {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "maxPerPayment": "1000",
+              "maxPerPeriod": "1500",
+              "periodSeconds": 86400,
+              "approvalAbove": "500"
+            },
+            {
+              "network": "eip155:1",
+              "asset": "native",
+              "maxPerPayment": "1",
+              "maxPerPeriod": "1",
+              "periodSeconds": 86400
+            }
+          ],
+          "payees": [
+            "aezsim10000000000000000000000000000000000000000"
+          ],
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw",
+            "value": "WDen1pWlqqzCOEQiDLl53qbgxHLBZuNcu4wyUroTZr5IyejXxAHUqnO00CkpY1QYDImmWxf6ut6qYf815laMDw"
+          }
+        },
+        "ledger": [
+          {
+            "at": "2026-01-09T12:00:00Z",
+            "kind": "pending",
+            "intent": {
+              "id": "P1",
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "amount": "1200"
+            }
+          },
+          {
+            "at": "2026-01-09T12:01:00Z",
+            "kind": "aborted",
+            "intent": {
+              "id": "P1"
+            },
+            "reason": "NOT_SETTLED"
+          }
+        ],
+        "expected": {
+          "decision": "allow",
+          "reasons": []
+        }
+      },
+      {
+        "name": "fees count",
+        "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "QQQQQQQQQQQQQQQQQQQQQQ",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "aezsim:testnet",
+          "asset": "native",
+          "amount": "400",
+          "payTo": "aezsim10000000000000000000000000000000000000000",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "RS_bEqw8LoNXbfPm_52wQ7-jcC2nmQQ0QH9iq520EohUpsJgtWEPeYQQwmBJ0vOucxxAr2dGmTSTbNXRCNObDA"
+          }
+        },
+        "policy": {
+          "type": "aezero/policy",
+          "v": 1,
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "issued": "2026-01-01T00:00:00Z",
+          "expires": "2026-02-01T00:00:00Z",
+          "mainnet": false,
+          "networks": [
+            "aezsim:testnet",
+            "eip155:1"
+          ],
+          "limits": [
+            {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "maxPerPayment": "1000",
+              "maxPerPeriod": "1500",
+              "periodSeconds": 86400,
+              "approvalAbove": "500"
+            },
+            {
+              "network": "eip155:1",
+              "asset": "native",
+              "maxPerPayment": "1",
+              "maxPerPeriod": "1",
+              "periodSeconds": 86400
+            }
+          ],
+          "payees": [
+            "aezsim10000000000000000000000000000000000000000"
+          ],
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw",
+            "value": "WDen1pWlqqzCOEQiDLl53qbgxHLBZuNcu4wyUroTZr5IyejXxAHUqnO00CkpY1QYDImmWxf6ut6qYf815laMDw"
+          }
+        },
+        "ledger": [
+          {
+            "at": "2026-01-09T12:00:00Z",
+            "kind": "fee",
+            "network": "aezsim:testnet",
+            "asset": "native",
+            "amount": "1200",
+            "tx": "x"
+          }
+        ],
+        "expected": {
+          "decision": "deny",
+          "reasons": [
+            "OVER_PERIOD_LIMIT"
+          ]
+        }
+      },
+      {
+        "name": "window excludes older entries",
+        "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "RRRRRRRRRRRRRRRRRRRRRR",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "aezsim:testnet",
+          "asset": "native",
+          "amount": "400",
+          "payTo": "aezsim10000000000000000000000000000000000000000",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "j0EsrBe4o0bmZiNCwIJ_kYIb7KZBagxMj07dJFhIchTmscpi3yv5K7wLe7ZzWUTj8c21PX0ffDB5KxM-aoOqBg"
+          }
+        },
+        "policy": {
+          "type": "aezero/policy",
+          "v": 1,
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "issued": "2026-01-01T00:00:00Z",
+          "expires": "2026-02-01T00:00:00Z",
+          "mainnet": false,
+          "networks": [
+            "aezsim:testnet",
+            "eip155:1"
+          ],
+          "limits": [
+            {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "maxPerPayment": "1000",
+              "maxPerPeriod": "1500",
+              "periodSeconds": 86400,
+              "approvalAbove": "500"
+            },
+            {
+              "network": "eip155:1",
+              "asset": "native",
+              "maxPerPayment": "1",
+              "maxPerPeriod": "1",
+              "periodSeconds": 86400
+            }
+          ],
+          "payees": [
+            "aezsim10000000000000000000000000000000000000000"
+          ],
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw",
+            "value": "WDen1pWlqqzCOEQiDLl53qbgxHLBZuNcu4wyUroTZr5IyejXxAHUqnO00CkpY1QYDImmWxf6ut6qYf815laMDw"
+          }
+        },
+        "ledger": [
+          {
+            "at": "2026-01-08T23:59:59Z",
+            "kind": "payment",
+            "intent": {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "amount": "1200"
+            }
+          }
+        ],
+        "expected": {
+          "decision": "allow",
+          "reasons": []
+        }
+      },
+      {
+        "name": "both approval reasons",
+        "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "SSSSSSSSSSSSSSSSSSSSSS",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "aezsim:testnet",
+          "asset": "native",
+          "amount": "600",
+          "payTo": "aezsim12222222222222222222222222222222222222222",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "4BuPrHQS0Xtpnl2Ay6BzRAF90AIu0Ckd5LbOagBvycysNGdJ3w9YKsMuJWutMqnZTPCGlec_bn-3LqKiRVHqBg"
+          }
+        },
+        "policy": {
+          "type": "aezero/policy",
+          "v": 1,
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "issued": "2026-01-01T00:00:00Z",
+          "expires": "2026-02-01T00:00:00Z",
+          "mainnet": false,
+          "networks": [
+            "aezsim:testnet",
+            "eip155:1"
+          ],
+          "limits": [
+            {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "maxPerPayment": "1000",
+              "maxPerPeriod": "1500",
+              "periodSeconds": 86400,
+              "approvalAbove": "500"
+            },
+            {
+              "network": "eip155:1",
+              "asset": "native",
+              "maxPerPayment": "1",
+              "maxPerPeriod": "1",
+              "periodSeconds": 86400
+            }
+          ],
+          "payees": [
+            "aezsim10000000000000000000000000000000000000000"
+          ],
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw",
+            "value": "WDen1pWlqqzCOEQiDLl53qbgxHLBZuNcu4wyUroTZr5IyejXxAHUqnO00CkpY1QYDImmWxf6ut6qYf815laMDw"
+          }
+        },
+        "ledger": [],
+        "expected": {
+          "decision": "approval-required",
+          "reasons": [
+            "PAYEE_NOT_ALLOWED",
+            "OVER_APPROVAL_THRESHOLD"
+          ]
+        }
+      },
+      {
+        "name": "mainnet enabled, isolation unverified",
+        "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "TTTTTTTTTTTTTTTTTTTTTT",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "eip155:1",
+          "asset": "native",
+          "amount": "1",
+          "payTo": "aezsim10000000000000000000000000000000000000000",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "YYWJO4AxaKBdNftmY8gjvokX-avvatKxsGqV6zZduYUV2vkseEjT8wxUkZmrOxkdEi-f8XVhDQcWbN1yZMHqDQ"
+          }
+        },
+        "policy": {
+          "type": "aezero/policy",
+          "v": 1,
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "issued": "2026-01-01T00:00:00Z",
+          "expires": "2026-02-01T00:00:00Z",
+          "mainnet": true,
+          "networks": [
+            "aezsim:testnet",
+            "eip155:1"
+          ],
+          "limits": [
+            {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "maxPerPayment": "1000",
+              "maxPerPeriod": "1500",
+              "periodSeconds": 86400,
+              "approvalAbove": "500"
+            },
+            {
+              "network": "eip155:1",
+              "asset": "native",
+              "maxPerPayment": "1",
+              "maxPerPeriod": "1",
+              "periodSeconds": 86400
+            }
+          ],
+          "payees": [
+            "aezsim10000000000000000000000000000000000000000"
+          ],
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw",
+            "value": "pKBEIlIHgWDxkA_SEdJr8r5N5LF0HT_4_NkRybB_EXMu2EXDR5Or1w11xI-u5YEpc8ni3MZrwc7peCG-7swDCQ"
+          }
+        },
+        "ledger": [],
+        "expected": {
+          "decision": "deny",
+          "reasons": [
+            "MAINNET_DISABLED"
+          ]
+        }
+      },
+      {
+        "name": "mainnet enabled, isolation verified",
+        "now": "2026-01-10T00:00:00Z",
+        "isolated": true,
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "UUUUUUUUUUUUUUUUUUUUUU",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "eip155:1",
+          "asset": "native",
+          "amount": "1",
+          "payTo": "aezsim10000000000000000000000000000000000000000",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "bJaJ6jMArNrdolHAcOm6XoLuQB7iZrSNSsBU-bbXDXgi4tmqNvZBg2GQWD1--mAAGVgj_YaVSizrKgAkIEKoCw"
+          }
+        },
+        "policy": {
+          "type": "aezero/policy",
+          "v": 1,
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "issued": "2026-01-01T00:00:00Z",
+          "expires": "2026-02-01T00:00:00Z",
+          "mainnet": true,
+          "networks": [
+            "aezsim:testnet",
+            "eip155:1"
+          ],
+          "limits": [
+            {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "maxPerPayment": "1000",
+              "maxPerPeriod": "1500",
+              "periodSeconds": 86400,
+              "approvalAbove": "500"
+            },
+            {
+              "network": "eip155:1",
+              "asset": "native",
+              "maxPerPayment": "1",
+              "maxPerPeriod": "1",
+              "periodSeconds": 86400
+            }
+          ],
+          "payees": [
+            "aezsim10000000000000000000000000000000000000000"
+          ],
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw",
+            "value": "pKBEIlIHgWDxkA_SEdJr8r5N5LF0HT_4_NkRybB_EXMu2EXDR5Or1w11xI-u5YEpc8ni3MZrwc7peCG-7swDCQ"
+          }
+        },
+        "ledger": [],
+        "expected": {
+          "decision": "allow",
+          "reasons": []
+        }
+      },
+      {
+        "name": "intent signed by another key",
+        "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "VVVVVVVVVVVVVVVVVVVVVV",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "aezsim:testnet",
+          "asset": "native",
+          "amount": "250",
+          "payTo": "aezsim10000000000000000000000000000000000000000",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+            "value": "j8v_8cxLkHnfvRhY0I4Wr80Zjz8L4B0DfPQpAna-lGARpj_iiOSqVUEHbrL933SvEznLZ5r6JLN-yAt_ucJmAg"
+          }
+        },
+        "policy": {
+          "type": "aezero/policy",
+          "v": 1,
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "issued": "2026-01-01T00:00:00Z",
+          "expires": "2026-02-01T00:00:00Z",
+          "mainnet": false,
+          "networks": [
+            "aezsim:testnet",
+            "eip155:1"
+          ],
+          "limits": [
+            {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "maxPerPayment": "1000",
+              "maxPerPeriod": "1500",
+              "periodSeconds": 86400,
+              "approvalAbove": "500"
+            },
+            {
+              "network": "eip155:1",
+              "asset": "native",
+              "maxPerPayment": "1",
+              "maxPerPeriod": "1",
+              "periodSeconds": 86400
+            }
+          ],
+          "payees": [
+            "aezsim10000000000000000000000000000000000000000"
+          ],
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw",
+            "value": "WDen1pWlqqzCOEQiDLl53qbgxHLBZuNcu4wyUroTZr5IyejXxAHUqnO00CkpY1QYDImmWxf6ut6qYf815laMDw"
+          }
+        },
+        "ledger": [],
+        "expected": {
+          "decision": "deny",
+          "reasons": [
+            "INVALID_INTENT"
+          ]
+        }
+      },
+      {
+        "name": "policy not signed by the operator",
+        "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "WWWWWWWWWWWWWWWWWWWWWW",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "aezsim:testnet",
+          "asset": "native",
+          "amount": "250",
+          "payTo": "aezsim10000000000000000000000000000000000000000",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "MmqgZ37iOO_1tZyrG5iy_xiEG0_SbrTEqs0muQa4jDDoWsnqrcNVbuo3fvUkS_MOO94Q2DUy7_PXJNNPZQJ_Cw"
+          }
+        },
+        "policy": {
+          "type": "aezero/policy",
+          "v": 1,
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "issued": "2026-01-01T00:00:00Z",
+          "expires": "2026-02-01T00:00:00Z",
+          "mainnet": false,
+          "networks": [
+            "aezsim:testnet",
+            "eip155:1"
+          ],
+          "limits": [
+            {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "maxPerPayment": "1000",
+              "maxPerPeriod": "1500",
+              "periodSeconds": 86400,
+              "approvalAbove": "500"
+            },
+            {
+              "network": "eip155:1",
+              "asset": "native",
+              "maxPerPayment": "1",
+              "maxPerPeriod": "1",
+              "periodSeconds": 86400
+            }
+          ],
+          "payees": [
+            "aezsim10000000000000000000000000000000000000000"
+          ],
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "gU7QGgJnE8-0u_sbuT42luYf3TLnx16Beiy4X3A_qhDuDqHn1blmYwaN_gQrLO9-D-NUTA7ApY7T-VIoteC1Aw"
+          }
+        },
+        "ledger": [],
+        "expected": {
+          "decision": "deny",
+          "reasons": [
+            "NO_POLICY"
+          ]
+        }
       }
     ]
-  }
+  },
+  "negative": [
+    {
+      "name": "duplicate key",
+      "type": "aezero/request",
+      "text": "{\"amount\":\"1\",\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"}}",
+      "check": "parse"
+    },
+    {
+      "name": "fractional seconds",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": "250",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00.5Z",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
+        }
+      },
+      "check": "parse"
+    },
+    {
+      "name": "time with offset",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": "250",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00+00:00",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
+        }
+      },
+      "check": "parse"
+    },
+    {
+      "name": "impossible date",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": "250",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-02-30T00:00:00Z",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
+        }
+      },
+      "check": "parse"
+    },
+    {
+      "name": "amount with leading zero",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": "0250",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00Z",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
+        }
+      },
+      "check": "parse"
+    },
+    {
+      "name": "amount as a number",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": 250,
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00Z",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
+        }
+      },
+      "check": "parse"
+    },
+    {
+      "name": "amount with 79 digits",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": "1111111111111111111111111111111111111111111111111111111111111111111111111111111",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00Z",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
+        }
+      },
+      "check": "parse"
+    },
+    {
+      "name": "trailing newline in a pattern field",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet\n",
+        "asset": "native",
+        "amount": "250",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00Z",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
+        }
+      },
+      "check": "parse"
+    },
+    {
+      "name": "non-integer number",
+      "type": "aezero/identity",
+      "doc": {
+        "type": "aezero/identity",
+        "v": 1,
+        "id": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+        "seq": 1.5,
+        "created": "2026-01-01T00:00:00Z",
+        "operator": "aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw",
+        "wallets": [
+          {
+            "network": "aezsim:testnet",
+            "address": "aezsim11111111111111111111111111111111111111111",
+            "adapter": "sim-ledger"
+          }
+        ],
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "value": "Gaqi3qVB_QxWYHqVnv6VglBo3J5DmcCks9BUbsTrunoAIz0RWIULMi6AAGAZveWpXZrkLcJ3_VTbqKhLVdXTBQ"
+        }
+      },
+      "check": "parse"
+    },
+    {
+      "name": "unknown version",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 2,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": "250",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00Z",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
+        }
+      },
+      "check": "parse"
+    },
+    {
+      "name": "unknown type",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/requests",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": "250",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00Z",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
+        }
+      },
+      "check": "parse"
+    },
+    {
+      "name": "unpaired surrogate",
+      "type": "aezero/request",
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET \\ud800\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"}}",
+      "check": "parse"
+    },
+    {
+      "name": "payee without signature",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": "250",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00Z",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo"
+      },
+      "check": "signature"
+    },
+    {
+      "name": "signature without payee",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": "250",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00Z",
+        "memo": "GET /report",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
+        }
+      },
+      "check": "signature"
+    },
+    {
+      "name": "modified after signing",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": "251",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00Z",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
+        }
+      },
+      "check": "signature"
+    },
+    {
+      "name": "added field after signing",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": "250",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00Z",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
+        },
+        "note": "pay more"
+      },
+      "check": "signature"
+    },
+    {
+      "name": "signature with padding",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": "250",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00Z",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA=="
+        }
+      },
+      "check": "signature"
+    },
+    {
+      "name": "signature S not below L",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": "250",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00Z",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuDpY4A87S-e_6SDbZ1JGLtDFzvk9VznY9pYgufJoG1DEA"
+        }
+      },
+      "check": "signature"
+    },
+    {
+      "name": "non-canonical base64url key",
+      "type": "aezero/request",
+      "doc": {
+        "type": "aezero/request",
+        "v": 1,
+        "id": "AAAAAAAAAAAAAAAAAAAAAA",
+        "network": "aezsim:testnet",
+        "asset": "native",
+        "amount": "250",
+        "payTo": "aezsim10000000000000000000000000000000000000000",
+        "expires": "2026-01-10T00:05:00Z",
+        "memo": "GET /report",
+        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEup",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
+        }
+      },
+      "check": "signature"
+    },
+    {
+      "name": "receipt signed by another key",
+      "type": "aezero/receipt",
+      "doc": {
+        "type": "aezero/receipt",
+        "v": 1,
+        "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+        "payer": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+        "settlement": {
+          "network": "aezsim:testnet",
+          "tx": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+        },
+        "created": "2026-01-10T00:00:10Z",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
+          "value": "D1Sc0eZzdZ52Wr0WQet_q4Ugv6Xp9o4M9oclXwhFIymBm7cI6I7SwK6dQ9R7Cg4LEf2B7pRV14oEO0dKKpV8DQ"
+        }
+      },
+      "check": "signature"
+    },
+    {
+      "name": "operator request without its kind fields",
+      "type": "aezero/operator-request",
+      "doc": {
+        "type": "aezero/operator-request",
+        "v": 1,
+        "kind": "approval",
+        "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "BBBBBBBBBBBBBBBBBBBBBB",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "aezsim:testnet",
+          "asset": "native",
+          "amount": "250",
+          "payTo": "aezsim10000000000000000000000000000000000000000",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "Va9pEtTIE8iobFj9K-W4qJ1MPtrJFaNoZh8K6gZ4wa10aU4cOZ42SjwRiDbVZfutO_Bd8jrSUi8OT5XcM6_YBA"
+          }
+        },
+        "created": "2026-01-10T00:00:00Z",
+        "sig": {
+          "alg": "ed25519",
+          "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "value": "hCqERynb6232Ty-WD6SA-IkkijnGyXTYboerU73H19pLx2wYZ7fbxHbVb0gDMqVp9OnhzYDvrSU3Y6IXyi9bAg"
+        }
+      },
+      "check": "parse"
+    }
+  ]
 }

@@ -143,6 +143,7 @@ The mandate is an `aezero/policy` document signed by the operator key named in t
 - `payees` lists allowed `payTo` values (network addresses). Only the exact list `["*"]` allows any payee.
 - If several `limits` entries match a network and asset, the first one is used. A payment whose network and asset have no entry is denied.
 - `approvalAbove` is optional. Payments above it need an approval (3.4) even when within the other limits.
+- A signer installs a mandate only if it is valid (signed by the operator, for this agent, current) and its `issued` is later than that of the mandate it replaces. Otherwise it refuses with `STALE_MANDATE`. The operator narrows or revokes authority by signing a newer mandate.
 - **Everything that leaves the signer's wallets counts against the mandate:** payments, contributions, and network fees. Fees count against the limit entry for the fee's asset (usually `native`). An action that may pay a fee is refused (`FEES_NOT_ALLOWED`) unless that entry exists and the action's maximum fee fits in it.
 
 ### 3.3 Intent and evaluation
@@ -345,14 +346,14 @@ An unresolved `pending` entry counts as spending and blocks another payment of t
 - not found, and the lookup is final or the adapter proves the transfer can no longer happen (for example an authorization expired unused) → `aborted`;
 - otherwise it stays `pending` for the operator.
 
-Before evaluating, the signer refuses without creating a payment, reporting the first applicable code:
+The signer refuses without creating a payment, reporting the first applicable code. All codes except the last two are checked before evaluation; `INTENT_MISMATCH` and `FEES_NOT_ALLOWED` are checked after it:
 
 | Code | Condition |
 |---|---|
 | `SIGNER_BUSY` | another operation is in progress and did not finish in time |
 | `CORRUPTED_STATE` | state cannot be read completely (fail closed) |
 | `INVALID_IDENTITY` | the identity fails its self-signature or does not match the key |
-| `INSECURE_STATE` | an isolation check that the implementation requires failed (3.6) |
+| `INSECURE_STATE` | an isolation check that the implementation requires failed, or secret state is accessible to others (3.6) |
 | `CLOCK_ROLLBACK` | the clock is earlier than the latest ledger entry |
 | `INVALID_REQUEST` | the terms do not match their schema |
 | `INVALID_REQUEST_SIGNATURE` | `payee` present and `sig` invalid, or one of them present without the other |
@@ -468,7 +469,7 @@ A server MAY accept payments without a receipt, as from any x402 client. It then
 
 An implementation conforms to `aezero/1` if it:
 
-1. reproduces every positive vector in `vectors.json`, and rejects every negative vector there with the expected result. Signers that follow RFC 8032 exactly reproduce signature bytes too;
+1. reproduces every positive vector in `vectors.json` (canonical forms, signing inputs, signatures, digests, and evaluation results), and rejects every entry of its `negative` list: entries with `check: "parse"` at parsing (section 1), entries with `check: "signature"` at signature verification (1.3, 4.1). Signers that follow RFC 8032 exactly reproduce signature bytes too;
 2. implements the evaluation order of 3.3 and the ledger rules of 3.5 exactly;
 3. follows the untrusted input rules of 1.7;
 4. for a signer: meets 3.6 and reports its isolation honestly;
@@ -531,7 +532,7 @@ A test network for checking implementations against each other without any real 
 - Restructured as three primitives (Identity, Mandate, Payment) plus adapters and bindings. The former Discovery and Wallet components are folded in; their rules are kept in 1.7, 2.2 and 6.
 - **New 3.6, signer isolation:** properties I1–I7 against an agent that runs arbitrary code in its own account. Unverified isolation disables mainnet.
 - All value leaving the signer counts against the mandate, including fees (3.2, `fee` ledger kind, `FEES_NOT_ALLOWED`).
-- New refusal `CLOCK_ROLLBACK` (3.6 I6); `INSECURE_PERMISSIONS` becomes `INSECURE_STATE`.
+- New refusals `CLOCK_ROLLBACK` (3.6 I6) and `STALE_MANDATE` (3.2); `INSECURE_PERMISSIONS` becomes `INSECURE_STATE`.
 - One proof document: `aezero/receipt` gains `settlement.from` and `settlement.nonce`. `aezero/payment-proof` is removed.
 - `aezero/approval-request` and `aezero/funding-request` become `aezero/operator-request` with `kind` (`approval`, `funding`, `mandate`). The `mandate` kind is new.
 - `aezero/descriptor`, the trust-store document, the AEZERO HTTP 402 body, and the `AEZERO-Receipt` header are removed. Over HTTP, x402 v2 is the binding (section 7). Other channels carry the same documents (section 5).

@@ -1,5 +1,5 @@
 {
-  "description": "Vectors for the EVM payer binding (SPEC 4.4) and the USDC EIP-3009 authorization digest on Base Sepolia. Informative; they apply only to EVM adapters.",
+  "description": "Vectors for the EVM payer binding (SPEC 4.2 and Appendix A) and the USDC EIP-3009 authorization digest on Base Sepolia. Informative; they apply only to EVM adapters.",
   "binding": [
     {
       "requestDigest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",

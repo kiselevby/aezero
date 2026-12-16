@@ -155,7 +155,7 @@ export function createFakeChain({ start = 1_800_000_000, advancePerRead = 5 } = 
     eth_sendRawTransaction: ([raw]) => {
       const hash = evm.hex(evm.keccak(evm.fromHex(raw)));
       state.sent.push(raw);
-      if (state.dropSends) return hash;
+      if (state.dropSends) { if (state.offlineAfterSend) state.offline = true; return hash; }
       if (state.holdSends) { state.mempool.push(raw); if (state.offlineAfterSend) state.offline = true; return hash; }
       execute(raw);
       if (state.offlineAfterSend) state.offline = true;

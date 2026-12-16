@@ -226,11 +226,23 @@ export class Signer extends Role {
 
     // Record the attempt before money can move: if the process dies mid-transfer, the
     // pending entry still blocks a duplicate payment and still counts against the budget.
-    this.home.appendLedger({ at, kind: 'pending', intent });
+    // Adapters that sign an authorization first record it too, so that an unknown outcome
+    // can later be proved final (found on the network, or expired unused).
+    let authorization = null;
+    if (typeof adapter.authorize === 'function' && typeof adapter.settle === 'function') {
+      try {
+        authorization = adapter.authorize(this.home, {
+          network: request.network, asset: request.asset, amount: request.amount, payTo: request.payTo, reference, validSeconds,
+        });
+      } catch (err) {
+        return err.code === 'INSUFFICIENT_FUNDS' ? fundingRequest() : refuse(err.code ?? 'AUTHORIZATION_FAILED');
+      }
+    }
+    this.home.appendLedger(authorization ? { at, kind: 'pending', intent, authorization } : { at, kind: 'pending', intent });
     if (approval) this.home.appendLedger({ at, kind: 'approval-used', approval: digest(approval) });
     let settlement;
     try {
-      settlement = adapter.transfer(this.home, {
+      settlement = authorization ? adapter.settle(this.home, authorization) : adapter.transfer(this.home, {
         network: request.network, asset: request.asset, amount: request.amount, payTo: request.payTo, reference,
       });
     } catch (err) {
@@ -396,6 +408,46 @@ export class Payee extends Role {
     return result.status === 'refused' ? { ok: false, code: result.reasons[0] } : result;
   }
 
+  /**
+   * Resolves settlements this payee started but could not finish (for example the process
+   * stopped, or the network did not answer): found on the network → `received`; proved
+   * expired unused → `settle-aborted`; otherwise left open. Returns one result per entry.
+   */
+  reconcile() {
+    return guarded(this.home, () => {
+      const ledger = this.home.readLedger();
+      const open = ledger.filter((s) => s.kind === 'settling'
+        && !ledger.some((e) => (e.kind === 'settle-aborted' || e.kind === 'received') && e.request === s.request && e.at >= s.at));
+      return open.map((s) => {
+        const issued = ledger.find((e) => e.kind === 'issued' && digest(e.request) === s.request);
+        const adapter = adapterFor(this.adapters, s.network);
+        let found = null;
+        try {
+          found = adapter?.lookup?.({
+            network: s.network, reference: s.reference, from: s.from,
+            pending: { authorization: { authorization: { from: s.from, nonce: s.reference, validBefore: s.validBefore }, blockHint: s.blockHint } },
+          }) ?? null;
+        } catch { found = null; }
+        if (found?.tx) {
+          const tx = adapter.confirm({ network: s.network, tx: found.tx, reference: s.reference });
+          if (tx && issued && tx.to === issued.request.payTo && amount(tx.amount) === amount(issued.request.amount)) {
+            this.home.appendLedger({
+              at: isoTime(this.now()), kind: 'received', request: s.request, tx: found.tx, reference: s.reference,
+              payer: s.payer ?? null, bound: Boolean(s.payer), from: tx.from,
+            });
+            return { request: s.request, status: 'received', tx: found.tx };
+          }
+          return { request: s.request, status: 'unresolved' };
+        }
+        if (found?.absent) {
+          this.home.appendLedger({ at: isoTime(this.now()), kind: 'settle-aborted', request: s.request, reason: 'EXPIRED_UNUSED' });
+          return { request: s.request, status: 'aborted' };
+        }
+        return { request: s.request, status: 'unresolved' };
+      });
+    });
+  }
+
   #accept({ requestDigest, payment, proof, allowUnbound }) {
     const ledger = this.home.readLedger();
     const issued = ledger.find((e) => e.kind === 'issued' && digest(e.request) === requestDigest);
@@ -428,7 +480,10 @@ export class Payee extends Role {
     if (open.length) return { ok: false, code: 'PAYMENT_PENDING' };
 
     // Record the attempt before submitting, so an interrupted settlement is never forgotten.
-    this.home.appendLedger({ at: isoTime(this.now()), kind: 'settling', request: requestDigest, reference: auth.nonce, from: auth.from });
+    this.home.appendLedger({
+      at: isoTime(this.now()), kind: 'settling', request: requestDigest, network: request.network, reference: auth.nonce, from: auth.from,
+      payer, validBefore: String(auth.validBefore), blockHint: payment.blockHint,
+    });
     let settlement;
     try {
       settlement = adapter.settle(this.home, payment);

@@ -233,3 +233,46 @@ test('refuses to sign on a node that reports another chain', () => {
 test('this beta refuses Base mainnet', () => {
   assert.throws(() => createBaseUsdc({ network: 'eip155:8453' }), /UNSUPPORTED_NETWORK/);
 });
+
+test('payer settles, outcome unknown, the transaction never lands: reconcile proves it expired and frees the budget', () => {
+  const w = world();
+  w.chain.state.dropSends = true;
+  w.chain.state.offlineAfterSend = true;
+  const r = w.signer.pay(ask(w.payee));
+  assert.equal(r.status, 'unresolved');
+  w.chain.state.offline = false;
+  w.chain.state.offlineAfterSend = false;
+  assert.equal(w.signer.reconcile()[0].status, 'unresolved', 'still inside the validity window');
+  w.chain.advance(600);
+  assert.equal(w.signer.reconcile()[0].status, 'aborted');
+  assert.equal(w.chain.usdcOf(w.sellerWallet.address), 0n);
+  w.chain.state.dropSends = false;
+  assert.equal(w.signer.pay(ask(w.payee)).status, 'paid');
+});
+
+test('payee settlement interrupted: payee reconcile records the income once it lands, or aborts after expiry', () => {
+  const w = world();
+  const auth = w.signer.pay(ask(w.payee), { settle: 'payee' });
+  w.chain.state.holdSends = true;
+  w.chain.state.offlineAfterSend = true;
+  const r = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, proof: auth.proof });
+  assert.equal(r.code, 'SETTLEMENT_UNRESOLVED');
+  w.chain.state.offline = false;
+  w.chain.state.offlineAfterSend = false;
+  assert.equal(w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, proof: auth.proof }).code, 'PAYMENT_PENDING');
+  w.chain.state.holdSends = false;
+  w.chain.mine();
+  const [rec] = w.payee.reconcile();
+  assert.equal(rec.status, 'received');
+  const entry = w.sellerHome.readLedger().find((e) => e.kind === 'received');
+  assert.equal(entry.payer, w.buyerId.id);
+  assert.equal(w.signer.reconcile()[0].status, 'paid');
+
+  const b = w.signer.pay(ask(w.payee), { settle: 'payee' });
+  w.chain.state.dropSends = true;
+  w.chain.state.offlineAfterSend = true;
+  assert.equal(w.payee.acceptAuthorization({ request: b.intent.request, payment: b.payment, proof: b.proof }).code, 'SETTLEMENT_UNRESOLVED');
+  w.chain.state.offline = false;
+  w.chain.advance(600);
+  assert.equal(w.payee.reconcile()[0].status, 'aborted');
+});

@@ -509,6 +509,8 @@ A payee that receives an authorization for one of its requests MUST, before subm
 5. append a `settling` ledger entry, **then** submit. If the adapter reports that the authorization can no longer apply, append `settle-aborted`. If the authorization was already used by someone else (for example a front-runner who copied it), the transfer still went to `payTo`: confirm it and accept it.
 6. confirm the settled transfer on the network (6.4 step 3) and append `received` with the fee it paid.
 
+If the outcome of step 5 is unknown, the `settling` entry stays open and blocks another settlement of the request. It is resolved later like a pending payment (6.2): the authorization found used on the network → confirm and append `received`; proved expired unused → append `settle-aborted`.
+
 ## 7. Ledger
 
 `ledger.jsonl` is the agent's economic history. Each line is a JSON object `{ "at": <time>, "kind": <string>, ... }`. Defined kinds:

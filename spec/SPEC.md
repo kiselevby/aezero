@@ -149,7 +149,7 @@ The mandate is an `aezero/policy` document signed by the operator key named in t
 - `payees` lists allowed `payTo` values (network addresses). Only the exact list `["*"]` allows any payee.
 - If several `limits` entries match a network and asset, the first one is used. A payment whose network and asset have no entry is denied.
 - `approvalAbove` is optional. Payments above it need an approval (3.4) even when within the other limits.
-- A signer installs a mandate only if it is schema-valid, signed by the identity's operator, for this agent, and current (the current time is in `[issued, expires)`); otherwise it refuses with `INVALID_POLICY`. It also refuses, with `STALE_MANDATE`, a mandate whose `issued` is not later than that of the installed one, expired or not. The operator narrows or revokes authority by signing a newer mandate.
+- A signer installs a mandate only if it is schema-valid, signed by the identity's operator, for this agent, and current (the current time is in `[issued, expires)`); otherwise it refuses with `INVALID_POLICY`. It also refuses, with `STALE_MANDATE`, a mandate whose `issued` is not later than that of the installed one, expired or not. If the installed mandate cannot be read, it refuses with `CORRUPTED_STATE`. The operator narrows or revokes authority by signing a newer mandate.
 - **Everything that leaves the signer's wallets counts against the mandate:** payments, contributions, and network fees. Fees count against the limit entry for the action's network and the fee's asset (usually `native`). An action whose maximum fee is greater than zero is refused (`FEES_NOT_ALLOWED`) unless the mandate is valid, the network is in `networks`, that entry exists, and `spent` + `maxFee` (+ the payment `amount` when the payment is in the fee's asset) ≤ `maxPerPeriod`, with `spent` as in 3.3 step 6. `maxPerPayment` and `approvalAbove` do not apply to fees. A network without fees needs no entry. A payee that settles payments itself (4.5) pays the fee, so its own mandate must cover fees on that network.
 
 ### 3.3 Intent and evaluation
@@ -226,7 +226,7 @@ The agent asks its operator for something with one document. The operator may re
 | `mandate` | `draft` (the fields of a mandate, unsigned), `wallets` | review this proposed mandate and sign it |
 
 - A request with an unknown `kind` is rejected. `funding.amount` is the payment amount that could not be paid. `mandate.draft` holds mandate fields without `type`, `v` and `sig`; when present, `draft.agent` equals `agent`. `wallets` is a copy of the identity's wallets.
-- An operator request is only a request. It grants nothing until the operator signs a mandate or an approval. Its content was produced by the agent: an operator tool MUST verify the request's signature and, for `approval`, the intent's signature by `agent`, and MUST show the operator the intent's `network`, `asset`, `amount` and `payTo` before signing.
+- An operator request is only a request. It grants nothing until the operator signs a mandate or an approval. Its content was produced by the agent: an operator tool MUST verify the request's signature and, for `approval`, the intent's signature by `agent`, and MUST show the operator the intent's `network`, `asset`, `amount` and `payTo` before signing, outside the signed output (for example on a terminal's error stream or in a dialog). Signing only for agents it operates is the operator's responsibility. `reasons` SHOULD be the reason codes of 3.3 and 4.4.
 
 ### 3.5 Ledger
 
@@ -247,6 +247,7 @@ The signer keeps an append-only ledger. Each entry is a JSON object `{ "at": <ti
 Rules:
 
 - "Later" means later in the ledger's order.
+- `received.payer` is the payer's identity, or null; `received.bound` is a boolean, true only for an identified payment (4.2).
 - A `fee` field is `{ "asset", "amount" }`, or `null` when no fee was paid. It is on the network of its entry: `intent.network` for `payment`, `network` for `received`.
 - A `pending` entry is **unresolved** while no later `payment` or `aborted` entry has the same `intent.id`. Until then it counts as spending, together with its `maxFee`.
 - **Spending entries** (3.3 step 6) are: `payment` entries, unresolved `pending` entries, and `fee` entries. Fees recorded on `payment` and `received` entries also count.
@@ -267,7 +268,7 @@ The agent is assumed to run arbitrary code with all the permissions of its own o
 | I6 | Time | The signer uses a clock the agent principal cannot set: it never takes the current time from a request. Every operation that reads or writes its state refuses with `CLOCK_ROLLBACK` when the current time is earlier than the latest `at` in its ledger. Only the operator can recover from that (by fixing the clock) |
 | I7 | Operator authority | The operator key, or whatever credential creates mandates and approvals, is unavailable to both the agent principal and the signer process |
 
-The mechanism is not prescribed. Examples:
+The properties are mandatory; the mechanism, the operating system and the hardware are not. Examples:
 - a separate operating-system account with a narrow invocation rule (the reference implementation);
 - operating-system access control for keys and files;
 - a user-namespaced container;
@@ -276,12 +277,14 @@ The mechanism is not prescribed. Examples:
 
 Using a mechanism does not by itself prove the properties.
 
-**Verification.** At every start, the signer MUST check the properties it can observe:
+**Verification.** At every start (for a signer started per request, at every request), the signer MUST check the properties it can observe:
 - it runs under an identity different from the caller;
 - its state and code are owned by identities other than the caller and are not writable by the caller;
 - I6 holds.
 
 It reports `isolation: "verified"` or `isolation: "unverified"` with its authority summary, so the agent and the operator can see it. The authority summary is the identity, the operator, the isolation status, and for the installed mandate its validity window and, per `limits` entry, `spentInPeriod` and `remainingInPeriod`. A failed required check (for example the state is writable by the caller) is not a third mode: the signer refuses everything with `INSECURE_STATE`. With `unverified`, the signer MUST refuse every network classified `mainnet`, whatever the mandate says (3.3 step 2). An implementation without isolation is therefore usable only with test assets.
+
+**Test time.** A signer that accepts the current time from its caller (for example a conformance harness) is not isolated: it reports `unverified`. Tests that need a fixed time against an isolated signer set the clock of the system it runs on.
 
 **Residual.** An agent principal with administrator rights over the host defeats every local mechanism. Against that, only enforcement outside the host (for example on-chain) helps.
 
@@ -375,7 +378,7 @@ The signer refuses without creating a payment. The table lists the codes in the 
 | `FEES_NOT_ALLOWED` | the action may pay a fee the mandate does not cover (3.2) |
 | `INVALID_APPROVAL` / `APPROVAL_MISMATCH` / `APPROVAL_EXPIRED` / `APPROVAL_REUSED` | the approval is not signed by the operator, is for another intent, has expired, or was used (3.4) |
 
-Refusal codes and their order are informative. Interoperability depends on the refusal, not on the code. If the decision allows payment but the balance is too low, the signer returns an operator request of kind `funding` instead of paying.
+Refusal codes and their order are informative. Interoperability depends on the refusal, not on the code. The state codes (`SIGNER_BUSY` to `CLOCK_ROLLBACK`) may be checked in any order. Reconciliation of an unresolved `pending` entry for the same terms runs before the duplicate checks. If the decision allows payment but the balance is too low, the signer returns an operator request of kind `funding` instead of paying.
 
 **Retries.** A refusal writes nothing that counts as spending, so the agent MAY retry it. `SIGNER_BUSY` in particular means the operation did not start. A retry of the same terms is safe in every state: the duplicate checks (`DUPLICATE_PAYMENT`, `PAYMENT_PENDING`) let at most one payment of one set of terms count or settle. An `unresolved` result MUST NOT be retried with new terms for the same purchase; it is resolved by reconciliation.
 
@@ -417,7 +420,7 @@ The payee MUST accept a payment only if all of the following hold. The rejection
 5. Neither this `request` nor this `settlement.tx` was accepted before (`REPLAY`). Transaction ids are compared in the adapter's canonical form (Appendix A).
 6. If the adapter reports the transaction is not final and the payee requires finality, reject with `NOT_FINAL` and verify again later.
 
-Verification MUST be atomic with respect to other verifications by the same payee.
+Verification MUST be atomic with respect to other verifications by the same payee. A payee without an adapter for the network rejects with `NO_ADAPTER`; state failures use the state codes of 4.4.
 
 **An identified payment's receipt is not a bearer claim.** Only the payer whose key was bound can present it.
 

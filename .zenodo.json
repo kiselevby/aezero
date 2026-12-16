@@ -1,11 +1,27 @@
 {
-  "title": "AEZERO: an open, serverless economic protocol for AI agents",
+  "title": "AEZERO: a minimal open protocol for delegating financial authority to AI agents",
   "upload_type": "software",
-  "description": "AEZERO is an open, serverless economic protocol for AI agents: discovery, identity, wallets, operator-signed spending authority, and verifiable payment exchange. It includes a specification (CC0 1.0), a reference implementation in Node.js with a CLI and a local MCP server (Apache-2.0), two further implementations written from the specification alone, and evidence from a public test network. Experimental: test networks only, not audited, not for real funds.",
-  "creators": [{ "name": "kiselevby" }],
+  "description": "AEZERO is a minimal open protocol for delegating financial authority to autonomous AI agents: an agent can spend money without possessing the authority to exceed its mandate. It defines three primitives (identity, an operator-signed mandate, and payments verified on the network) and the isolation properties a signer must meet so that an agent running arbitrary code cannot read its keys or change its limits. It includes a specification (CC0 1.0), a reference implementation in Node.js with an isolated signer, a CLI and a local MCP server (Apache-2.0), two further implementations written from the specification alone, test vectors, and evidence from public test networks. Pre-release: test networks only, not audited, no adversarial test of the signer isolation, not for real funds.",
+  "creators": [
+    {
+      "name": "kiselevby"
+    }
+  ],
   "license": "Apache-2.0",
-  "keywords": ["AI agents", "payments", "protocol", "MCP", "Ed25519", "agent economy"],
+  "keywords": [
+    "AI agents",
+    "payments",
+    "delegation",
+    "spending mandate",
+    "protocol",
+    "MCP",
+    "Ed25519"
+  ],
   "related_identifiers": [
-    { "identifier": "https://github.com/kiselevby/aezero", "relation": "isSupplementTo", "scheme": "url" }
+    {
+      "identifier": "https://github.com/kiselevby/aezero",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
   ]
 }

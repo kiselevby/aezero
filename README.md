@@ -1,10 +1,10 @@
 # AEZERO — Autonomous Economy Zero
 
-An open protocol that lets an AI agent spend money without possessing the authority to exceed its mandate.
+A minimal open protocol for delegating financial authority to autonomous AI agents safely: an agent can spend money without possessing the authority to exceed its mandate.
 
 No servers. No accounts. No token. No custody. No owner.
 
-> **Draft 0.3, in development on this branch. Not released.** The published versions are 0.1.1 (stable) and 0.2.0-beta.0 (pre-release); their descriptions below are unchanged. Draft 0.3 is test networks only and has had no external security review.
+> **0.3.0-beta.0 (pre-release, draft 0.3): test networks only. Not audited: no independent security review and no adversarial test of the signer isolation have been done. Never use with real funds.** Earlier versions are 0.1.1 (stable) and 0.2.0-beta.0 (pre-release); their descriptions below are unchanged.
 
 | Primitive | What it defines |
 |---|---|
@@ -18,6 +18,8 @@ The signer holds the keys, the ledger and the mandate. In the reference implemen
 
 ## Use it to
 
+- **Delegate spending without handing over the keys.** The operator signs a mandate (limits per payment and per period, payees, approval thresholds, networks). A signer the agent cannot read or change enforces it, so a prompt-injected or faulty agent still cannot exceed it.
+- **Approve exceptions one at a time.** Payments above a threshold or to unknown payees come back to the operator as a signed request; an approval covers exactly one payment.
 - **Give an agent its own wallet.** The agent creates a test-network wallet locally; no account, API key or custody provider.
 - **Receive and verify payments.** The agent issues a payment request (optionally as an HTTP 402 response) and verifies the receipt against the network.
 - **Keep a persistent economic identity.** An Ed25519 identity that stays the same across sessions and is controlled locally.
@@ -95,6 +97,8 @@ AEZERO's HTTP 402 binding is compatible with the x402 `extensions` object; it is
 > **0.2.0-beta (pre-release, Base Sepolia only):** an optional USDC adapter binds each payment to the payer's identity key, which closes the limitation above for payments made through it. Other adapters keep the limitation. Not audited; see [`VALIDATION.md`](VALIDATION.md) for open findings.
 
 Implemented networks: two simulated test networks, the public Stellar test network, and Base Sepolia USDC (0.2.0-beta) (optional adapters, test assets only). See [`VALIDATION.md`](VALIDATION.md).
+
+**0.3.0-beta.0 (pre-release, test networks only):** three primitives (identity, mandate, payment); an isolated signer that holds keys, ledger and mandate outside the agent's account; fees count against the mandate; strict signature and JSON rules; x402 version 2 as the HTTP binding. Operating systems for the isolated signer: Linux tested (in a disposable VM), macOS experimental (installer not validated), Windows test networks only (no isolated signer). The protocol itself requires the isolation properties, not an operating system. Details and remaining risks: [`VALIDATION.md`](VALIDATION.md) ("Draft 0.3"), [`ref/signer/README.md`](ref/signer/README.md), [`RELEASE_NOTES_0.3.md`](RELEASE_NOTES_0.3.md).
 
 ## Implementing AEZERO
 

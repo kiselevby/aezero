@@ -1,0 +1,7 @@
+0.2 pay: paid
+0.3 authority: ok canSpend true undefined
+0.3 pay within remaining: paid 
+0.3 pay beyond period limit: denied [ 'OVER_PERIOD_LIMIT' ]
+0.3 pay 0.2 terms again: refused [ 'DUPLICATE_PAYMENT' ]
+0.3 payee verifies 0.2 receipt again: true 
+0.2 payee verifies 0.3 receipt: true 

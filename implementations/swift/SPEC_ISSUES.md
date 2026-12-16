@@ -306,3 +306,20 @@ informative, so this is low), 49, 50 (no code for a receipt on a network without
   at the signature stage. Here the cofactorless equation rejects it; CryptoKit alone also rejects it on
   this platform.
 - 59: the final 3.2 text now states that a payee that settles payments itself needs a mandate covering fees.
+
+### Final triage before 0.3.0-beta.0
+
+Resolved in the specification text:
+- 45: `bound` is a boolean and `payer` an identity or null (3.5).
+- 47: an unreadable installed mandate gives `CORRUPTED_STATE` (3.2).
+- 48: the state codes may be checked in any order; reconciliation of the same terms runs before the duplicate checks (4.4).
+- 50: `NO_ADAPTER` and the 4.4 state codes are named in 4.6.
+- 53: a signer that takes the time from its caller is not isolated (3.6, "Test time").
+- 54: "at every start" means every request for a signer started per request (3.6).
+
+Documented, no change:
+- 37: Appendix B defines aezsim tx ids as 64 lowercase hex; exact comparison is correct.
+- 49: both codes refuse; codes are informative.
+- 51: the pay result shape is an implementation's interface; only the documents are normative.
+- 55: this implementation has no HTTP binding.
+- 60, 61: as recorded above.

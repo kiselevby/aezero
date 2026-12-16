@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "aezero"
-version = "0.1.1"
-description = "AEZERO (aezero/1) Python implementation, written from the specification alone. Experimental, test networks only."
+version = "0.3.0b0"
+description = "AEZERO (aezero/1, draft 0.3) Python implementation, written from the specification alone: delegated agent spending under an operator-signed mandate. Pre-release, local signer, test networks only."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"

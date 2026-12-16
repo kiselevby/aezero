@@ -36,12 +36,15 @@ An agent whose account is in an administrator group (`admin`, `wheel`, `sudo`, `
 
 ## Operating systems
 
-| OS | Status |
-|---|---|
-| Linux (Ubuntu 24.04) | Installed and checked in a disposable VM: access audit, `isolation: verified`, mandate regression tests, timing (`experiments/isolation-vm/`, `evidence/isolation-vm/`) |
-| macOS | Installer implemented (`dscl` for the account). Not run: no system changes were made on a workstation. Unverified |
-| Windows | Not supported by the isolated signer. The local signer works, test networks only |
-| Containers, VMs, a second machine, hardware signers | Not required. Any of them can also meet 3.6; the reference does not provide one |
+Operating-system support is a property of this implementation, not of the protocol. `SPEC.md` requires the isolation properties; it does not require an operating system or a mechanism.
+
+| OS | Status in 0.3 | Meaning |
+|---|---|---|
+| Linux | **Tested** | Reference isolation environment. Installed and checked in a disposable VM (Ubuntu 24.04): access audit, `isolation: verified`, mandate regression tests, timing (`experiments/isolation-vm/`, `evidence/isolation-vm/`) |
+| macOS | **Experimental** | The isolated-signer installer is implemented (`dscl` for the account) but not validated. The local signer works; it reports `unverified` |
+| Windows | **Testnet only** | No isolated signer; isolation is not confirmed. The local signer works for simulation and test networks |
+
+Containers, VMs, a second machine and hardware signers are not required. Any of them may also meet `SPEC.md` 3.6; this implementation does not provide one.
 
 ## First run (three operator actions)
 

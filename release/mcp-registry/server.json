@@ -2,8 +2,8 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.kiselevby/aezero",
   "title": "AEZERO (local)",
-  "description": "Local economic identity, test-network wallets, and policy-bound payments for AI agents.",
-  "version": "0.2.0-beta.0",
+  "description": "Delegated spending for AI agents under an operator-signed mandate. Test networks only.",
+  "version": "0.3.0-beta.0",
   "repository": {
     "url": "https://github.com/kiselevby/aezero",
     "source": "github",
@@ -13,7 +13,7 @@
     {
       "registryType": "npm",
       "identifier": "aezero",
-      "version": "0.2.0-beta.0",
+      "version": "0.3.0-beta.0",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
@@ -32,6 +32,12 @@
           "isSecret": false
         },
         {
+          "name": "AEZERO_SIGNER",
+          "description": "Set to local to use an in-process signer (tests only; isolation unverified). Default: the isolated signer when installed.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
           "name": "AEZERO_SIM_STATE",
           "description": "State file of the offline simulated network (default: inside the home).",
           "isRequired": false,
@@ -40,6 +46,12 @@
         {
           "name": "AEZERO_STELLAR_TESTNET",
           "description": "Set to 1 to enable the public Stellar test network (test assets only; needs network access).",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "AEZERO_BASE_SEPOLIA",
+          "description": "Set to 1 to enable USDC on Base Sepolia (test assets only; needs network access).",
           "isRequired": false,
           "isSecret": false
         }

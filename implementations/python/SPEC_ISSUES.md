@@ -236,3 +236,17 @@ The final draft 0.3 text and vectors settle most of the items above. The impleme
 - `status` returns the authority summary of D29.
 - A mandate that is not current is refused by `install-policy` with `INVALID_POLICY`.
 - All commands and flags used by `interop/run.mjs` are unchanged.
+
+## Final triage before 0.3.0-beta.0
+
+Resolved in the specification text:
+- D11: a vector at the exact `now − periodSeconds` boundary is in `vectors.json` (outside the window).
+- D15: `reasons` SHOULD be reason codes (3.4); operator tools verify both signatures.
+- D18: 3.6 states that the properties are mandatory and the mechanism is not; the observable checks are listed there. The exact checks stay implementation-defined by design.
+- D21: 4.6 states the delivery rule for anonymous payments; the `received` entry records `bound: false` (3.5 now types `bound` and `payer`).
+- D27: the summary is shown outside the signed output (3.4). Which agents an operator signs for is the operator's responsibility, not a protocol check.
+- D26, D28, D29, D30: resolved earlier (`maxFee`, fee check before approval, authority summary, mixed-order vector).
+
+Documented, no change:
+- D22: verification codes are informative; `NO_ADAPTER` and the 4.4 state codes are now named in 4.6.
+- D24: this implementation ships no EVM adapter, so Appendix A does not apply to it (9).

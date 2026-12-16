@@ -1,7 +1,7 @@
 {
   "name": "aezero",
-  "version": "0.2.0-beta.0",
-  "description": "AEZERO: open, serverless economic protocol for AI agents. Reference implementation, CLI, and local MCP server. Experimental, test networks only.",
+  "version": "0.3.0-beta.0",
+  "description": "AEZERO: minimal open protocol for delegating financial authority to AI agents under an operator-signed mandate. Reference implementation, isolated signer, CLI, and local MCP server. Pre-release, test networks only, not audited.",
   "mcpName": "io.github.kiselevby/aezero",
   "author": "kiselevby (https://github.com/kiselevby)",
   "repository": {

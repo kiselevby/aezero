@@ -58,9 +58,10 @@ test('initialize, tools/list, and ping follow MCP', async () => {
   assert.deepEqual(tools.map((t) => t.name).sort(), [
     'authority_check', 'identity_get', 'identity_init', 'payment_pay', 'payment_prepare', 'payment_request',
     'payment_status', 'payment_verify', 'support_discover', 'wallet_balance', 'wallet_create',
-  ]);
+    'contribution_apply', 'x402_complete', 'x402_offer', 'x402_pay', 'x402_settle',
+  ].sort());
   for (const t of tools) {
-    assert.match(t.name, /^[a-z_]{1,64}$/);
+    assert.match(t.name, /^[a-z0-9_]{1,64}$/);
     assert.ok(t.description.length > 20);
     assert.equal(t.inputSchema.type, 'object');
     assert.equal(t.inputSchema.additionalProperties, false);

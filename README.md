@@ -35,6 +35,21 @@ MCP client configuration:
 
 Tools: `identity_init`, `identity_get`, `wallet_create`, `wallet_balance`, `authority_check`, `payment_prepare`, `payment_pay`, `payment_status`, `payment_request`, `payment_verify`, `support_discover`. Listed in the MCP Registry as `io.github.kiselevby/aezero`.
 
+**0.2.0-beta (pre-release, Base Sepolia only):** `npx aezero@beta mcp` with `AEZERO_BASE_SEPOLIA=1` adds USDC on Base Sepolia and the x402 tools `x402_offer`, `x402_settle`, `x402_pay`, `x402_complete`, plus `contribution_apply`. `npm install aezero` still installs the stable 0.1.1.
+
+## x402 interoperability (0.2.0-beta, tested scope)
+
+Tested on Base Sepolia on 2026-12-16 against the official x402 TypeScript SDK 2.34.0, with test assets only ([`evidence/interop/`](evidence/interop/)):
+
+| Direction | Result |
+|---|---|
+| Official x402 client (`@x402/fetch`) pays an AEZERO agent, which settles itself with no facilitator | Passed |
+| AEZERO agent pays an official `@x402/express` server that runs the SDK facilitator itself | Passed |
+| AEZERO agent pays an official server through the public facilitator `x402.org` | Not verified: the facilitator failed for the official client too that day |
+| Other x402 implementations and facilitators; any main network | Not tested |
+
+AEZERO is not a full x402 implementation and does not claim full compatibility. It supports the `exact` scheme with EIP-3009 USDC on Base Sepolia only.
+
 ## How it differs from related approaches
 
 | Approach | What it covers | What it needs |
@@ -73,9 +88,9 @@ AEZERO's HTTP 402 binding is compatible with the x402 `extensions` object; it is
 >
 > **Known limitation:** receipts are bearer claims. Anyone who observes a settlement can present a receipt for it first. Payees must deliver only over the channel that received the request. This mitigates the problem but does not solve it. See [`SECURITY.md`](SECURITY.md).
 >
-> **In development (0.2.0-beta, unreleased, Base Sepolia only):** an optional USDC adapter binds each payment to the payer's identity key, which closes the limitation above for payments made through it. Other adapters keep the limitation.
+> **0.2.0-beta (pre-release, Base Sepolia only):** an optional USDC adapter binds each payment to the payer's identity key, which closes the limitation above for payments made through it. Other adapters keep the limitation. Not audited; see [`VALIDATION.md`](VALIDATION.md) for open findings.
 
-Implemented networks: two simulated test networks and the public Stellar test network (optional adapter, test assets only). See [`VALIDATION.md`](VALIDATION.md).
+Implemented networks: two simulated test networks, the public Stellar test network, and Base Sepolia USDC (0.2.0-beta) (optional adapters, test assets only). See [`VALIDATION.md`](VALIDATION.md).
 
 ## Implementing AEZERO
 

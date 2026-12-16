@@ -78,5 +78,10 @@ Offline tests: `test/base-usdc.test.js`, `test/x402.test.js` (a simulated chain,
 | `payment_status` | Ledger status of a request; optionally reconcile interrupted payments |
 | `payment_request`, `payment_verify` | Earn: issue a request; verify a received payment |
 | `support_discover` | Read a `SUPPORT.json` into drafts; information only |
+| `x402_offer`, `x402_settle` | 0.2.0-beta. Earn over x402: issue a `PAYMENT-REQUIRED` header; verify the expected request and settle a received `PAYMENT-SIGNATURE` (the agent pays the capped fee) |
+| `x402_pay`, `x402_complete` | 0.2.0-beta. Pay an x402 server within policy: sign a bound authorization; then confirm the server's settlement on the chain |
+| `contribution_apply` | 0.2.0-beta. Apply the operator-signed voluntary contribution policy to one verified income; nothing without that policy |
+
+Base Sepolia and the `x402_*` tools are enabled only with `AEZERO_BASE_SEPOLIA=1` (optional `AEZERO_BASE_RPC`, `AEZERO_BASE_MAX_FEE_WEI`). Base mainnet is refused. A live run of the whole cycle through MCP: `experiments/mcp-base-sepolia.js`, evidence in `evidence/base-sepolia/`.
 
 No tool sets the operator, installs a policy, signs an approval, or creates funds. Those remain with the human operator (`src/cli.js operator-*`, with a key kept outside the agent's home). Tool errors are returned as `{ "error": { "code": ... } }` with `isError: true`. Registry metadata: `release/mcp-registry/`.

@@ -1,6 +1,6 @@
 # Release checklist — AEZERO 0.3.0-beta.0 (pre-release, test networks only)
 
-Nothing here has been published. Every step marked **Owner** needs the owner's explicit approval and the owner's own accounts and credentials. Mainnet stays disabled.
+**Published 2026-12-16** (section D). Every step marked **Owner** needs the owner's explicit approval and the owner's own accounts and credentials. Mainnet stays disabled.
 
 ## A. Prepared and verified locally
 
@@ -35,3 +35,16 @@ Hashes from the commit being released are written by `sh release/build-artifacts
 - Validation of the macOS installer.
 - Any main network, real funds, or connection to the project support wallet.
 - New features.
+
+## D. Publication record (2026-12-16)
+
+| Channel | Result | Check |
+|---|---|---|
+| GitHub | pre-release `v0.3.0-beta.0` on `5fdd4fd`; earlier tags and releases unchanged | assets re-downloaded; all four match `SHA256SUMS` |
+| npm | `aezero@0.3.0-beta.0`, tag `beta`; `latest` stays 0.1.1 | registry tarball SHA-256 equals `SHA256SUMS`; clean install runs |
+| PyPI | `aezero 0.3.0b0` (pre-release); plain `pip install aezero` still gives 0.1.1 | PyPI SHA-256 equals `SHA256SUMS`; clean install runs |
+| MCP Registry | `io.github.kiselevby/aezero` 0.3.0-beta.0, active, latest | published with `mcp-publisher` 1.8.33, checksum and Sigstore signature checked |
+| Zenodo | version DOI 10.5281/zenodo.25305155; concept DOI 10.5281/zenodo.25258570 | resolves |
+| Software Heritage | save request 2770070 succeeded | — |
+
+After this release the core is frozen. Development resumes only on: a vulnerability, independent developer feedback, a real integration, a compatibility or performance problem, or an opportunity for an independent audit.

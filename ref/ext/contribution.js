@@ -68,15 +68,21 @@ export function contribute({ signer, income }) {
   const results = [];
   for (const rule of policy.rules) {
     if (rule.network !== incomeRequest.network || rule.asset !== incomeRequest.asset) continue;
-    if (ledger.some((e) => e.kind === 'contribution' && e.rule === ruleKey(rule) && e.record?.income === incomeDigest)) {
+    // An attempt whose outcome is unknown counts as made, so one income is never paid twice.
+    const attempted = (e) => (e.kind === 'contribution' && e.record?.income === incomeDigest)
+      || (e.kind === 'contribution-pending' && e.income === incomeDigest && !ledger.some((x) => x.kind === 'contribution-failed' && x.attempt === e.attempt));
+    if (ledger.some((e) => e.rule === ruleKey(rule) && attempted(e))) {
       results.push({ project: rule.project, status: 'skipped', reason: 'ALREADY_CONTRIBUTED' });
       continue;
     }
     const share = (received * BigInt(rule.basisPoints)) / 10000n;
     if (share < amount(rule.minAmount)) { results.push({ project: rule.project, status: 'skipped', reason: 'BELOW_MINIMUM' }); continue; }
     const since = now.getTime() - rule.periodSeconds * 1000;
-    const given = home.readLedger()
-      .filter((e) => e.kind === 'contribution' && e.rule === ruleKey(rule) && Date.parse(e.at) > since)
+    const all = home.readLedger();
+    const settled = new Set(all.filter((e) => e.kind === 'contribution' || e.kind === 'contribution-failed').map((e) => e.attempt).filter(Boolean));
+    const given = all
+      .filter((e) => e.rule === ruleKey(rule) && Date.parse(e.at) > since
+        && (e.kind === 'contribution' || (e.kind === 'contribution-pending' && !settled.has(e.attempt))))
       .reduce((sum, e) => sum + amount(e.amount), 0n);
     if (given + share > amount(rule.maxPerPeriod)) {
       results.push({ project: rule.project, status: 'skipped', reason: 'OVER_CONTRIBUTION_LIMIT' });
@@ -87,13 +93,20 @@ export function contribute({ signer, income }) {
       amount: share.toString(), payTo: rule.payTo, expires: isoTime(now.getTime() + 300000),
       memo: `Voluntary contribution: ${rule.project}`.slice(0, 2048),
     };
+    const attempt = randomId();
+    home.appendLedger({ at: isoTime(now), kind: 'contribution-pending', attempt, rule: ruleKey(rule), income: incomeDigest, amount: share.toString(), request });
     const paid = signer.pay(request);
-    if (paid.status !== 'paid') { results.push({ project: rule.project, status: paid.status, reasons: paid.reasons }); continue; }
+    if (paid.status !== 'paid') {
+      // Only a certain failure frees the attempt; an unresolved payment keeps it counted.
+      if (paid.status !== 'unresolved') home.appendLedger({ at: isoTime(now), kind: 'contribution-failed', attempt, reason: paid.reasons?.[0] ?? paid.status });
+      results.push({ project: rule.project, status: paid.status, reasons: paid.reasons });
+      continue;
+    }
     const record = signDoc({
       type: 'aezero-ext/contribution', v: 1, agent: identity.id, project: rule.project,
       income: incomeDigest, request, settlement: paid.receipt.settlement, created: isoTime(now),
     }, loadIdentityKey(home));
-    home.appendLedger({ at: isoTime(now), kind: 'contribution', rule: ruleKey(rule), amount: share.toString(), record });
+    home.appendLedger({ at: isoTime(now), kind: 'contribution', attempt, rule: ruleKey(rule), amount: share.toString(), record });
     results.push({ project: rule.project, status: 'contributed', record });
   }
   return results;

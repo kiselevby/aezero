@@ -23,7 +23,7 @@ const server = http.createServer((req, res) => {
     res.end(JSON.stringify({}));
     return;
   }
-  const r = settlePayment({ payee, header: sig });
+  const r = settlePayment({ payee, header: sig, expect: (request) => request.memo === `GET ${req.url}` && request.amount === PRICE });
   res.writeHead(r.ok ? 200 : 402, { 'content-type': 'application/json', 'PAYMENT-RESPONSE': r.header });
   res.end(JSON.stringify(r.ok ? { data: 'paid content', payer: r.payer, bound: r.bound } : { error: r.code }));
 });

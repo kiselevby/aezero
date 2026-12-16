@@ -85,6 +85,21 @@ function guarded(home, fn) {
 }
 
 /** Pending entries with no `payment` or `aborted` entry for the same intent id. */
+/** Confirms on the network; `undefined` means the network could not be read (not "absent"). */
+function confirmOn(adapter, query) {
+  try { return adapter.confirm(query) ?? null; } catch { return undefined; }
+}
+
+/**
+ * Payee settlements still open: a `settling` entry with no later (by ledger position)
+ * `received` or `settle-aborted` for the same reference.
+ */
+function openSettlements(ledger) {
+  return ledger.map((e, i) => [e, i]).filter(([e, i]) => e.kind === 'settling'
+    && !ledger.slice(i + 1).some((x) => (x.kind === 'received' || x.kind === 'settle-aborted') && x.reference === e.reference))
+    .map(([e]) => e);
+}
+
 function unresolvedPending(ledger) {
   const resolved = new Set(ledger.filter((e) => e.kind === 'payment' || e.kind === 'aborted').map((e) => e.intent?.id));
   return ledger.filter((e) => e.kind === 'pending' && !resolved.has(e.intent?.id));
@@ -281,7 +296,7 @@ export class Signer extends Role {
       const { intent } = entry;
       const adapter = adapterFor(this.adapters, intent.network);
       const reference = referenceFor(adapter, intent.request, identity.id);
-      const found = adapter?.confirm({ network: intent.network, tx, reference });
+      const found = adapter ? confirmOn(adapter, { network: intent.network, tx, reference }) : null;
       const from = walletFor(identity, intent.network)?.address;
       const ok = found && found.reference === reference && found.from === from && found.to === intent.payTo
         && found.asset === intent.asset && amount(found.amount) === amount(intent.amount);
@@ -382,7 +397,8 @@ export class Payee extends Role {
       && (e.request === receipt.request || (e.tx === receipt.settlement.tx && (e.reference ?? receipt.request) === reference)));
     if (replay) return { ok: false, code: 'REPLAY' };
 
-    const tx = adapter.confirm({ ...receipt.settlement, reference });
+    const tx = confirmOn(adapter, { ...receipt.settlement, reference });
+    if (tx === undefined) return { ok: false, code: 'NETWORK_UNAVAILABLE' };
     if (!tx) return { ok: false, code: 'SETTLEMENT_NOT_FOUND' };
     if (tx.to !== request.payTo || tx.asset !== request.asset) return { ok: false, code: 'SETTLEMENT_MISMATCH' };
     if (amount(tx.amount) < amount(request.amount)) return { ok: false, code: 'UNDERPAID' };
@@ -394,6 +410,11 @@ export class Payee extends Role {
       payer: receipt.payer, bound: reference !== receipt.request, receipt: raw,
     });
     return { ok: true, request, payer: receipt.payer, bound: reference !== receipt.request };
+  }
+
+  /** The request this payee issued with digest `requestDigest`, or null. */
+  issuedRequest(requestDigest) {
+    return this.home.readLedger().find((e) => e.kind === 'issued' && digest(e.request) === requestDigest)?.request ?? null;
   }
 
   /**
@@ -416,8 +437,7 @@ export class Payee extends Role {
   reconcile() {
     return guarded(this.home, () => {
       const ledger = this.home.readLedger();
-      const open = ledger.filter((s) => s.kind === 'settling'
-        && !ledger.some((e) => (e.kind === 'settle-aborted' || e.kind === 'received') && e.request === s.request && e.at >= s.at));
+      const open = openSettlements(ledger);
       return open.map((s) => {
         const issued = ledger.find((e) => e.kind === 'issued' && digest(e.request) === s.request);
         const adapter = adapterFor(this.adapters, s.network);
@@ -429,7 +449,7 @@ export class Payee extends Role {
           }) ?? null;
         } catch { found = null; }
         if (found?.tx) {
-          const tx = adapter.confirm({ network: s.network, tx: found.tx, reference: s.reference });
+          const tx = confirmOn(adapter, { network: s.network, tx: found.tx, reference: s.reference });
           if (tx && issued && tx.to === issued.request.payTo && amount(tx.amount) === amount(issued.request.amount)) {
             this.home.appendLedger({
               at: isoTime(this.now()), kind: 'received', request: s.request, tx: found.tx, reference: s.reference,
@@ -440,7 +460,7 @@ export class Payee extends Role {
           return { request: s.request, status: 'unresolved' };
         }
         if (found?.absent) {
-          this.home.appendLedger({ at: isoTime(this.now()), kind: 'settle-aborted', request: s.request, reason: 'EXPIRED_UNUSED' });
+          this.home.appendLedger({ at: isoTime(this.now()), kind: 'settle-aborted', request: s.request, reference: s.reference, reason: 'EXPIRED_UNUSED' });
           return { request: s.request, status: 'aborted' };
         }
         return { request: s.request, status: 'unresolved' };
@@ -475,9 +495,9 @@ export class Payee extends Role {
     const problem = adapter.checkAuthorization(payment, { payTo: request.payTo, amount: request.amount });
     if (problem) return { ok: false, code: problem };
     if (ledger.some((e) => e.kind === 'received' && (e.request === requestDigest || e.reference === auth.nonce))) return { ok: false, code: 'REPLAY' };
-    const open = ledger.filter((e) => e.kind === 'settling' && e.request === requestDigest)
-      .filter((s) => !ledger.some((e) => (e.kind === 'settle-aborted' || e.kind === 'received') && e.request === requestDigest && e.at >= s.at));
-    if (open.length) return { ok: false, code: 'PAYMENT_PENDING' };
+    // Another authorization for this request is being settled. Retrying the same one is safe:
+    // its nonce can be applied only once.
+    if (openSettlements(ledger).some((e) => e.request === requestDigest && e.reference !== auth.nonce)) return { ok: false, code: 'PAYMENT_PENDING' };
 
     // Record the attempt before submitting, so an interrupted settlement is never forgotten.
     this.home.appendLedger({
@@ -489,12 +509,13 @@ export class Payee extends Role {
       settlement = adapter.settle(this.home, payment);
     } catch (err) {
       if (err?.settled === false) {
-        this.home.appendLedger({ at: isoTime(this.now()), kind: 'settle-aborted', request: requestDigest, reason: err.code });
+        this.home.appendLedger({ at: isoTime(this.now()), kind: 'settle-aborted', request: requestDigest, reference: auth.nonce, reason: err.code });
         return { ok: false, code: err.code ?? 'SETTLEMENT_FAILED' };
       }
-      return { ok: false, code: 'SETTLEMENT_UNRESOLVED' };
+      // Not certain: the entry stays open until reconcile() finds the transfer or its expiry.
+      return { ok: false, code: 'SETTLEMENT_UNRESOLVED', reason: err?.code };
     }
-    const tx = adapter.confirm({ network: request.network, tx: settlement.tx, reference: auth.nonce });
+    const tx = confirmOn(adapter, { network: request.network, tx: settlement.tx, reference: auth.nonce });
     if (!tx || tx.to !== request.payTo || amount(tx.amount) !== amount(request.amount)) return { ok: false, code: 'SETTLEMENT_UNRESOLVED' };
     const entry = {
       at: isoTime(this.now()), kind: 'received', request: requestDigest, tx: settlement.tx, reference: auth.nonce,

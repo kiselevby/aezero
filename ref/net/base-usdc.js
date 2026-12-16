@@ -98,7 +98,9 @@ export function createBaseUsdc({
   /** Finds the transaction that used authorization (from, nonce), scanning logs from `fromBlock`. */
   function findAuthorizationTx(from, nonce, fromBlock) {
     const latest = latestBlock().number;
-    let start = fromBlock !== undefined ? BigInt(fromBlock) : latest - 50_000n;
+    // The hint may come from the other party: use it only if it is a plausible past block.
+    const hint = /^[0-9]{1,20}$/.test(String(fromBlock ?? '')) ? BigInt(fromBlock) : null;
+    let start = hint !== null && hint <= latest ? hint : latest - 50_000n;
     if (start < 0n) start = 0n;
     const topics = [evm.TOPICS.authorizationUsed, evm.hex(Buffer.concat([Buffer.alloc(12), evm.fromHex(evm.checksumAddress(from), 20)])), nonce];
     for (let lo = start; lo <= latest; lo += BigInt(logChunk)) {
@@ -151,11 +153,18 @@ export function createBaseUsdc({
    */
   function submit(home, { authorization: auth, signature, blockHint }) {
     let submitter; let key; let raw; let hash; let estimate;
+    // An authorization signed by this wallet never left this process before submission, so a
+    // failure before sending is certain. One received from someone else may still be submitted
+    // by them (or anyone holding it) until it expires: then nothing before expiry is certain.
+    let shared = true;
     try {
       checkNetwork();
       key = loadKey(home);
       submitter = evm.addressOf(key);
-      if (evm.recoverAddress(evm.authorizationDigest(domain, auth), signature) !== evm.checksumAddress(auth.from)) throw fail('INVALID_AUTHORIZATION');
+      shared = !evm.sameAddress(auth.from, submitter);
+      let valid = false;
+      try { valid = evm.recoverAddress(evm.authorizationDigest(domain, auth), signature) === evm.checksumAddress(auth.from); } catch { valid = false; }
+      if (!valid) throw fail('INVALID_AUTHORIZATION'); // can never apply
       if (authorizationUsed(auth.from, auth.nonce)) {
         const tx = findAuthorizationTx(auth.from, auth.nonce, blockHint);
         if (tx) return { network, tx, fee: { asset: 'native', amount: '0' }, submittedBy: null };
@@ -179,8 +188,18 @@ export function createBaseUsdc({
       if (estimate > BigInt(maxFeeWei)) throw fail('FEE_TOO_HIGH', `${estimate} wei`);
       if (big(call('eth_getBalance', [submitter, 'latest'])) < estimate) throw fail('INSUFFICIENT_GAS', `${estimate} wei needed`);
     } catch (err) {
-      if (err?.settled === false || err?.code === 'TRANSFER_UNKNOWN') throw err;
-      throw fail(err?.code === 'RPC_ERROR' ? 'NETWORK_UNAVAILABLE' : (err?.code ?? 'TRANSFER_NOT_BUILT'), err?.message);
+      if (err?.code === 'TRANSFER_UNKNOWN' || err?.code === 'INVALID_AUTHORIZATION') throw err;
+      const code = err?.code === 'RPC_ERROR' ? 'NETWORK_UNAVAILABLE' : (err?.code ?? 'TRANSFER_NOT_BUILT');
+      // Not sent by us. It may still have been (or still be) applied by someone else.
+      try {
+        const state = settledState(auth, blockHint);
+        if (state.tx) return { network, tx: state.tx, fee: { asset: 'native', amount: '0' }, submittedBy: null };
+        if (state.expired) throw fail('TRANSFER_EXPIRED');
+      } catch (inner) {
+        if (inner?.settled === false) throw inner;
+      }
+      if (!shared) throw fail(code, err?.message);
+      throw Object.assign(new ProtocolError(code, err?.message), { settled: undefined, submitted: false });
     }
 
     // From here the authorization has left this process: only the chain can say what happened.
@@ -211,6 +230,7 @@ export function createBaseUsdc({
   function buildAuthorization(home, { asset: a, amount: value, payTo, reference, validSeconds = validitySeconds }) {
     if (assetKind(network, a) !== 'usdc') throw fail('UNSUPPORTED_ASSET');
     if (!/^0x[0-9a-f]{64}$/.test(reference ?? '')) throw fail('MISSING_REFERENCE');
+    if (!Number.isSafeInteger(validSeconds) || validSeconds < 10 || validSeconds > 3600) throw fail('INVALID_VALIDITY');
     const v = amount(value);
     if (v <= 0n) throw fail('INVALID_AMOUNT');
     let to;
@@ -306,6 +326,7 @@ export function createBaseUsdc({
      */
     lookup({ network: net, reference, from, pending }) {
       if (net !== network || !from) return null;
+      checkNetwork();
       const auth = pending?.authorization?.authorization ?? { from, nonce: reference, validBefore: Number.MAX_SAFE_INTEGER };
       const blockHint = pending?.authorization?.blockHint;
       const first = settledState(auth, blockHint);

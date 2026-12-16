@@ -117,15 +117,26 @@ export function payRequirement({ signer, paymentRequired: pr, now = signer.now()
 
 /**
  * Payee side: verifies and settles a `PAYMENT-SIGNATURE` header for one of this payee's
- * requests. Returns `{ ok: true, response, header, ... }` (send `header` as
- * `PAYMENT-RESPONSE`) or `{ ok: false, code, response }`.
+ * requests. The client names the request it pays, so the server MUST say what it expects:
+ * `expect` is the request digest, or a function `(request) => boolean` that accepts a request
+ * as payment for the resource being served (for example by its memo and amount).
+ * Returns `{ ok: true, response, header, ... }` (send `header` as `PAYMENT-RESPONSE`) or
+ * `{ ok: false, code, response }`.
  */
-export function settlePayment({ payee, header, allowUnbound = true }) {
+export function settlePayment({ payee, header, expect, allowUnbound = true }) {
   let payload;
   try { payload = decodeHeader(header); } catch { return failure('INVALID_PAYLOAD'); }
   if (payload.x402Version !== X402_VERSION || payload.accepted?.scheme !== 'exact') return failure('UNSUPPORTED_X402');
   const requestDigest = payload.accepted?.extra?.aezeroRequest;
   if (typeof requestDigest !== 'string') return failure('UNKNOWN_REQUEST');
+  if (typeof expect === 'string') {
+    if (expect !== requestDigest) return failure('UNEXPECTED_REQUEST');
+  } else if (typeof expect === 'function') {
+    const issued = payee.issuedRequest(requestDigest);
+    if (!issued || expect(issued) !== true) return failure('UNEXPECTED_REQUEST');
+  } else {
+    return failure('EXPECTATION_REQUIRED');
+  }
   const auth = payload.payload?.authorization;
   const payment = { network: payload.accepted.network, authorization: auth, signature: payload.payload?.signature };
   const proof = payload.extensions?.aezero?.info?.proof;

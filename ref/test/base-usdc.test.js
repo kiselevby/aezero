@@ -259,7 +259,8 @@ test('payee settlement interrupted: payee reconcile records the income once it l
   assert.equal(r.code, 'SETTLEMENT_UNRESOLVED');
   w.chain.state.offline = false;
   w.chain.state.offlineAfterSend = false;
-  assert.equal(w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, proof: auth.proof }).code, 'PAYMENT_PENDING');
+  assert.ok(w.sellerHome.readLedger().some((e) => e.kind === 'settling'), 'the attempt stays open');
+  assert.equal(w.sellerHome.readLedger().some((e) => e.kind === 'settle-aborted'), false, 'never aborted while uncertain');
   w.chain.state.holdSends = false;
   w.chain.mine();
   const [rec] = w.payee.reconcile();
@@ -275,4 +276,76 @@ test('payee settlement interrupted: payee reconcile records the income once it l
   w.chain.state.offline = false;
   w.chain.advance(600);
   assert.equal(w.payee.reconcile()[0].status, 'aborted');
+});
+
+test('review fixes: a shared authorization that fails before sending is not aborted; a third party can still settle it', () => {
+  const w = world({ sellerEth: 0n });
+  const auth = w.signer.pay(ask(w.payee), { settle: 'payee' });
+  const r = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, proof: auth.proof });
+  assert.equal(r.code, 'SETTLEMENT_UNRESOLVED');
+  assert.equal(r.reason, 'INSUFFICIENT_GAS');
+  assert.equal(w.sellerHome.readLedger().some((e) => e.kind === 'settle-aborted'), false);
+  w.chain.submitAs(evm.generateSecretKey(), evm.encodeTransferWithAuthorization(auth.payment.authorization, auth.payment.signature));
+  assert.equal(w.payee.reconcile()[0].status, 'received');
+  assert.equal(w.chain.usdcOf(w.sellerWallet.address), 1_500_000n);
+});
+
+test('review fixes: validity must be 10..3600 seconds; a pending authorization counts until it expires', () => {
+  const w = world({ limits: { maxPerPeriod: '2000000', periodSeconds: 60 } });
+  assert.deepEqual(w.signer.pay(ask(w.payee), { settle: 'payee', validSeconds: '99999' }).reasons, ['INVALID_VALIDITY']);
+  assert.deepEqual(w.signer.pay(ask(w.payee), { settle: 'payee', validSeconds: 5 }).reasons, ['INVALID_VALIDITY']);
+  assert.equal(w.signer.pay(ask(w.payee), { settle: 'payee', validSeconds: 600 }).status, 'authorized');
+  w.chain.advance(120); // the period has passed, but the authorization is still valid
+  assert.deepEqual(w.signer.pay(ask(w.payee), { settle: 'payee' }).reasons, ['OVER_PERIOD_LIMIT']);
+});
+
+test('review fixes: a bogus block hint from the payer cannot hide a settled transfer', () => {
+  const w = world();
+  const auth = w.signer.pay(ask(w.payee), { settle: 'payee' });
+  w.chain.submitAs(evm.generateSecretKey(), evm.encodeTransferWithAuthorization(auth.payment.authorization, auth.payment.signature));
+  for (const blockHint of ['999999999999', 'abc', '-5']) {
+    const payment = { ...auth.payment, blockHint };
+    const home = w.sellerHome;
+    const before = home.readLedger().length;
+    const r = w.payee.acceptAuthorization({ request: auth.intent.request, payment, proof: auth.proof });
+    assert.ok(r.ok || r.code === 'REPLAY', `${blockHint}: ${r.code}`);
+    assert.ok(home.readLedger().length >= before);
+  }
+  assert.equal(w.sellerHome.readLedger().filter((e) => e.kind === 'received').length, 1);
+});
+
+test('review fixes: an unresolved contribution is not paid again for the same income', async () => {
+  const { createContributionPolicy, contribute } = await import('../ext/contribution.js');
+  const w = world();
+  const request = ask(w.payee, '2000000');
+  // The seller earns, then contributes 10% to a project; the first attempt has an unknown outcome.
+  const auth = w.signer.pay(request, { settle: 'payee' });
+  const got = w.payee.acceptAuthorization({ request: auth.intent.request, payment: auth.payment, proof: auth.proof });
+  assert.equal(got.ok, true);
+  const project = evm.addressOf(evm.generateSecretKey());
+  const t = w.chain.now();
+  const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
+  const sellerSigner = new Signer({ home: w.sellerHome, adapters: [w.adapter], now: () => new Date(w.chain.now()) });
+  const op = generateKey();
+  setOperator(w.sellerHome, op.id);
+  w.sellerHome.writeJson('policy.json', createPolicy(op, {
+    agent: sellerSigner.identity().id, issued: iso(t - 86400_000), expires: iso(t + 86400_000), mainnet: false, networks: [BASE_SEPOLIA],
+    limits: [{ network: BASE_SEPOLIA, asset: USDC, maxPerPayment: '1000000', maxPerPeriod: '1000000', periodSeconds: 86400 }], payees: ['*'],
+  }));
+  w.sellerHome.writeJson('contribution-policy.json', createContributionPolicy(op, {
+    agent: sellerSigner.identity().id, issued: iso(t - 86400_000), expires: iso(t + 86400_000),
+    rules: [{ project: 'P', network: BASE_SEPOLIA, asset: USDC, payTo: project, basisPoints: 1000, minAmount: '1', maxPerPeriod: '1000000', periodSeconds: 86400 }],
+  }));
+  const income = { request: w.payee.issuedRequest(auth.intent.request), tx: got.tx };
+  w.chain.state.holdSends = true;
+  w.chain.state.offlineAfterSend = true;
+  const [first] = contribute({ signer: sellerSigner, income });
+  assert.equal(first.status, 'unresolved');
+  w.chain.state.offline = false;
+  w.chain.state.offlineAfterSend = false;
+  w.chain.state.holdSends = false;
+  w.chain.mine();
+  const [second] = contribute({ signer: sellerSigner, income });
+  assert.equal(second.reason, 'ALREADY_CONTRIBUTED');
+  assert.equal(w.chain.usdcOf(project), 200_000n);
 });

@@ -43,7 +43,7 @@ function world({ payees = ['*'] } = {}) {
       const request = payee.request({ network: BASE_SEPOLIA, asset: USDC, amount: '1000000', memo: url });
       return { status: 402, body: {}, headers: { 'payment-required': encodeHeader(paymentRequired({ request, adapter, resourceUrl: url })) } };
     }
-    const r = settlePayment({ payee, header: sig });
+    const r = settlePayment({ payee, header: sig, expect: (req) => req.memo === url && req.amount === '1000000' });
     if (!r.ok) return { status: 402, body: { error: r.code }, headers: { 'payment-response': r.header } };
     return { status: 200, body: { report: 'paid content' }, headers: { 'payment-response': r.header } };
   };
@@ -123,9 +123,22 @@ test('a tampered or replayed PAYMENT-SIGNATURE is rejected without moving funds 
   const paid = payRequirement({ signer: w.signer, paymentRequired: pr });
   const tampered = decodeHeader(paid.header);
   tampered.payload.authorization.to = w.bw.address;
-  assert.equal(settlePayment({ payee: w.payee, header: encodeHeader(tampered) }).code, 'INVALID_AUTHORIZATION');
-  assert.equal(settlePayment({ payee: w.payee, header: paid.header }).ok, true);
-  assert.equal(settlePayment({ payee: w.payee, header: paid.header }).code, 'REPLAY');
+  assert.equal(settlePayment({ payee: w.payee, header: encodeHeader(tampered), expect: pr.accepts[0].extra.aezeroRequest }).code, 'INVALID_AUTHORIZATION');
+  assert.equal(settlePayment({ payee: w.payee, header: paid.header, expect: pr.accepts[0].extra.aezeroRequest }).ok, true);
+  assert.equal(settlePayment({ payee: w.payee, header: paid.header, expect: pr.accepts[0].extra.aezeroRequest }).code, 'REPLAY');
   assert.equal(w.chain.usdcOf(w.sw.address), 1_000_000n);
-  assert.equal(settlePayment({ payee: w.payee, header: 'not base64!' }).code, 'INVALID_PAYLOAD');
+  assert.equal(settlePayment({ payee: w.payee, header: 'not base64!', expect: pr.accepts[0].extra.aezeroRequest }).code, 'INVALID_PAYLOAD');
+});
+
+test('the server decides which request pays for a resource: a cheaper request for another resource is rejected', () => {
+  const w = world();
+  const cheap = w.payee.request({ network: BASE_SEPOLIA, asset: USDC, amount: '1000', memo: 'https://seller.test/cheap' });
+  const pr = paymentRequired({ request: cheap, adapter: w.adapter, resourceUrl: 'https://seller.test/cheap' });
+  const paid = payRequirement({ signer: w.signer, paymentRequired: pr });
+  assert.equal(paid.status, 'authorized');
+  const r = w.server('https://seller.test/report', { headers: { 'PAYMENT-SIGNATURE': paid.header } });
+  assert.equal(r.status, 402);
+  assert.equal(decodeHeader(r.headers['payment-response']).errorReason, 'UNEXPECTED_REQUEST');
+  assert.equal(settlePayment({ payee: w.payee, header: paid.header }).code, 'EXPECTATION_REQUIRED');
+  assert.equal(w.chain.usdcOf(w.sw.address), 0n);
 });

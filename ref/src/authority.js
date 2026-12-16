@@ -47,7 +47,9 @@ export function spentInPeriod(ledger, network, asset, periodSeconds, nowMs) {
     if (!i || typeof i !== 'object' || Number.isNaN(at) || !is.amount(i.amount)) throw new ProtocolError('CORRUPTED_STATE', 'unreadable spending entry');
     if (i.network !== network || i.asset !== asset) continue;
     // Entries dated after `now` still count, so moving the clock back cannot free budget.
-    if (at > since) total += amount(i.amount);
+    // A pending authorization counts for as long as it can still be applied.
+    const validUntil = entry.kind === 'pending' ? Number(entry.authorization?.authorization?.validBefore) * 1000 : NaN;
+    if (at > since || validUntil > nowMs) total += amount(i.amount);
   }
   return total;
 }

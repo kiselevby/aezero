@@ -57,6 +57,10 @@ Scope: `aezero/1` as defined in `SPEC.md`. License: CC0 1.0.
 | T32 | Token issuer actions: USDC pause, blacklist, or contract upgrade | Outside AEZERO's control. A paused or blacklisting token makes simulation fail before submission, and nothing is recorded as paid. **Residual risk** of an asset with an issuer | — |
 | T33 | An x402 server publishes a requirement that differs from its signed AEZERO request (amount, recipient, asset) | The AEZERO client requires an exact match and refuses otherwise; the operator's policy decides on the requirement's values in every case | 6.5.1 |
 | T34 | An x402 payment without an AEZERO proof is treated as coming from an AEZERO identity | Payees record such payments as unbound (`bound: false`, `payer: null`) and MUST NOT attribute them | 6.5.1 |
+| T35 | A client pays a cheaper request (or one issued for another resource) and asks for a more expensive resource | The x402 server names the request it expects for the resource (`expect`); any other is refused (`UNEXPECTED_REQUEST`) | 6.5.1 |
+| T36 | A payee treats a failure before submission as final while the payer, or anyone holding the authorization, can still submit it | A received authorization is aborted only once it is proved expired and unused; until then the `settling` entry stays open and is resolved by reconcile | 6.6 |
+| T37 | A voluntary contribution with an unknown outcome is paid again for the same income | Each attempt is recorded before paying and counts until it settles or certainly fails | ext/CONTRIBUTION |
+| T38 | The payer's block hint hides a settled transfer from the payee's log search | Hints are used only if they are a past block; otherwise a wide default range is searched | 6.6 |
 
 ## Residual risks
 

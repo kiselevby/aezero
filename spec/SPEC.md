@@ -482,7 +482,7 @@ A server MAY also speak x402 version 2 with the `exact` scheme on an EVM network
 
 An AEZERO client verifies the signed request, requires it to match the chosen requirement exactly (network, asset, amount, `payTo`), and pays it as a payee-settled payment (6.2.1). The authorization nonce is the payer-bound reference (4.3). It sends the standard `PAYMENT-SIGNATURE` header and adds its payment proof (6.6) as `extensions.aezero.info.proof`. A server without the `aezero` extension is paid the same way: the client describes the requirement as an unsigned request, so the operator's policy (5) still decides, but nothing is bound beyond the nonce.
 
-The server settles the authorization itself (6.6) and answers with the standard `PAYMENT-RESPONSE` header. A server MAY accept payments without a proof, as from any x402 client; it then records them as unbound and MUST NOT treat them as coming from a particular AEZERO identity. No facilitator is required by either side; a server that uses one is making its own choice.
+The client names the request it pays (`accepted.extra.aezeroRequest`), so the server MUST check that it is the request it expects for the resource being served. The server settles the authorization itself (6.6) and answers with the standard `PAYMENT-RESPONSE` header. A server MAY accept payments without a proof, as from any x402 client; it then records them as unbound and MUST NOT treat them as coming from a particular AEZERO identity. No facilitator is required by either side; a server that uses one is making its own choice.
 
 ### 6.6 Payment proof and payee settlement
 
@@ -506,7 +506,7 @@ A payee that receives an authorization for one of its requests MUST, before subm
 2. recompute `bind(request, payer)` (4.3) and require it to equal the authorization nonce;
 3. check the authorization offline: valid signature by `from`, recipient equal to `payTo`, value equal to `amount`, and a validity window that is open and leaves time to settle;
 4. check that neither this request nor this nonce has been accepted, and that no settlement of this request is in progress;
-5. append a `settling` ledger entry, **then** submit. If the adapter reports that the authorization can no longer apply, append `settle-aborted`. If the authorization was already used by someone else (for example a front-runner who copied it), the transfer still went to `payTo`: confirm it and accept it.
+5. append a `settling` ledger entry, **then** submit. Append `settle-aborted` only if the authorization can no longer apply: its signature is invalid, or its window has closed and it is unused. A failure before sending (no gas, fee cap, network error) is not enough, because the payer or anyone else holding the authorization may still submit it. If the authorization was already used by someone else (for example a front-runner who copied it), the transfer still went to `payTo`: confirm it and accept it.
 6. confirm the settled transfer on the network (6.4 step 3) and append `received` with the fee it paid.
 
 If the outcome of step 5 is unknown, the `settling` entry stays open and blocks another settlement of the request. It is resolved later like a pending payment (6.2): the authorization found used on the network → confirm and append `received`; proved expired unused → append `settle-aborted`.

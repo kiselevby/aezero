@@ -165,7 +165,7 @@ export function runBaseLifecycle({ dir = defaultDir(), rpc = process.env.AEZERO_
   const paid = payRequirement({ signer: customer.signer, paymentRequired: decodeHeader(Buffer.from(JSON.stringify(pr)).toString('base64')) });
   step('customer-authorized', { status: paid.status, reasons: paid.reasons });
   if (paid.status !== 'authorized') throw new Error(`customer authorization ${paid.status}: ${JSON.stringify(paid)}`);
-  const settled = settlePayment({ payee: agent.payee, header: paid.header, allowUnbound: false });
+  const settled = settlePayment({ payee: agent.payee, header: paid.header, expect: digest(offer), allowUnbound: false });
   step('agent-settled', { ok: settled.ok, code: settled.code, tx: settled.tx, fee: settled.fee, response: settled.response });
   if (!settled.ok) throw new Error(`settlement failed: ${settled.code}`);
   const done = customer.signer.complete({ intent: paid.intent.id, tx: settled.tx });
@@ -183,7 +183,7 @@ export function runBaseLifecycle({ dir = defaultDir(), rpc = process.env.AEZERO_
   const t26 = agent.payee.verifyReceipt(stolen);
   check('T26: a receipt for an observed settlement under another identity is rejected', t26.ok === false, { code: t26.code });
   // 5b. Replay and double settlement of the same authorization.
-  const replay = settlePayment({ payee: agent.payee, header: paid.header, allowUnbound: false });
+  const replay = settlePayment({ payee: agent.payee, header: paid.header, expect: digest(offer), allowUnbound: false });
   check('the same authorization cannot be settled twice', replay.ok === false && replay.code === 'REPLAY', { code: replay.code });
   const again = customer.signer.pay(offer);
   check('paying the same request again is refused', again.status === 'refused', { reasons: again.reasons });

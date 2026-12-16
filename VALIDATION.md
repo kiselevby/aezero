@@ -207,3 +207,52 @@ Internal adversarial review of the new code (one reviewer, same project):
 | 7 | Some address comparisons are case-sensitive in the core | Open (low): the adapters and the x402 binding produce checksummed addresses |
 | 8 | A payer can make the payee's submission revert (payee loses the fee) | Open (low): bounded by the fee cap, once per request |
 | 9 | A single RPC endpoint is trusted for outcomes | Open by design (T31): use your own node or compare several |
+
+## Draft 0.3 (unreleased; branch v0.3)
+
+Nothing in this section is published. The sections above describe released versions and are unchanged.
+
+### What was checked
+
+| Check | Result | Evidence |
+|---|---|---|
+| Reference test suite | 127/127 | `cd ref && npm test` |
+| Three implementations on the final draft 0.3 text | Node.js reference; Python 61 tests, interop 18/18; Swift 178 self-test and 109 end-to-end checks, interop 15/15. Each rejects all 26 negative vectors at the stated check | `node interop/run.mjs python|swift`, `implementations/*/SPEC_ISSUES.md` |
+| Ambiguities found by the independent implementations | Resolved in `SPEC.md` (number and string rules, strict Ed25519, mandate install codes, fee rule, ledger fields, refusal order, retries, authority summary). Open items remain in each `SPEC_ISSUES.md` | commit history of `spec/` |
+| Signer isolation (Linux, disposable VM) | Access audit: in 0.2 the agent account can read and write keys and ledger; in 0.3 it can neither. Same mandate regression results in both versions; 0.3 also refuses stale and foreign mandates | `ref/experiments/isolation-vm/README.md`, `evidence/isolation-vm/` |
+| Concurrency, `SIGNER_BUSY`, retries | 30 processes paying the same terms: settled once. 30 workers meeting `SIGNER_BUSY` and retrying: exactly the budget paid, no terms twice. 200 payments by 20 processes: ledger and network agree one to one | `ref/test/load.test.js` |
+| Base Sepolia, live | 15/15: bound payments, settlement by the payee, contribution, replay and over-limit refusals, mainnet refused, no key in the evidence | `evidence/v0.3/base-sepolia-run.json` |
+| x402 with the official SDK (2.34.0) | Offline 5/5. Live: official client → AEZERO payee passes; AEZERO client → SDK server with an SDK facilitator passes; through the public facilitator fails, and the official client fails the same way there (the transfer reverts), so the cause is outside AEZERO. The AEZERO payment stayed `unresolved`, not paid twice | `evidence/v0.3/x402-*` |
+| First use by a new agent | A fresh agent given only `SKILL.md` and the CLI reached a correct operator request in 9 commands. Its confusions (misleading error before `init`, unnamed CLI commands, wallet creation, what to send) were fixed in the CLI and `SKILL.md` | commit "Onboarding fixes from a clean-agent test" |
+| Measured cost of isolation | Full path per payment, median: 176 ms (0.2) vs 292 ms (0.3); about 115 ms is `sudo` and a separate process | `ref/signer/README.md` |
+
+### Not done (not to be read as done)
+
+- **No independent security audit.** The isolation test checks access-control preconditions and mandate rules through the normal interface. It is a regression test, not an adversarial assessment.
+- **No adversarial test of the isolation boundary** (for example local privilege escalation, `sudo` configuration abuse, or side channels against the signer process).
+- The macOS installer has not been run; only Linux was tested.
+
+### Remaining risks
+
+| Risk | Severity | Mitigation now |
+|---|---|---|
+| Host administrator, or the operator's account, is compromised | High; defeats every local mechanism | Out of scope by design (`THREAT_MODEL.md`); the signer reports `unverified` for an administrator agent |
+| Isolation mechanism not independently reviewed | High until reviewed | Mainnet stays disabled |
+| macOS installer untested | Medium | Test in a disposable macOS VM before any release that claims macOS |
+| Swift signs with CryptoKit; its verification adds a strict check before CryptoKit. Behaviour of other Ed25519 libraries on mixed-order keys may differ (cofactored vs cofactorless) | Low | Spec requires the cofactorless equation; a negative vector for this case is being added |
+| `SIGNER_BUSY` under bursts: one payment at a time per signer | Low (availability, not safety) | Retrying the same terms is safe; documented in `SKILL.md` and `SPEC.md` 4.4 |
+| `sudo` waits for DNS when the host name does not resolve | Low (about 10 s per call) | Requirement documented in `ref/signer/README.md` |
+| Public x402 facilitator unreliable on Base Sepolia | Low for AEZERO (payment stays unresolved, never doubled) | Payee-settled payments need no facilitator |
+| A single RPC endpoint is trusted for outcomes | Medium | Open by design (T31): use your own node or compare several |
+| Open specification issues listed in the implementations' `SPEC_ISSUES.md` | Low | To be triaged before 0.3 is final |
+
+### Criteria for a public 0.3 pre-release (test networks only)
+
+1. All three implementations pass their suites and interop on the final text, with every negative vector rejected. **Met.**
+2. Live Base Sepolia cycle and x402 interop with the official SDK pass (the public facilitator excepted, with its control run). **Met.**
+3. Isolation requirements, supported systems and measured cost are documented, and the release notes repeat: test networks only, not audited, no adversarial test. **Met in the repository; release notes not yet written.**
+4. The open `SPEC_ISSUES.md` items are each resolved or explicitly deferred. **Not yet.**
+5. The macOS installer is either tested in a disposable VM or the release says Linux only. **Decision needed.**
+6. The owner approves the release. **Not given.**
+
+Mainnet is a separate decision and needs, at least, an independent review of the signer isolation.

@@ -1,16 +1,20 @@
 # AEZERO — Autonomous Economy Zero
 
-An open protocol that lets autonomous software agents discover economic infrastructure, keep a persistent identity, initialize wallets, act within explicit authority, and exchange payments.
+An open protocol that lets an AI agent spend money without possessing the authority to exceed its mandate.
 
 No servers. No accounts. No token. No custody. No owner.
 
-| Component | What it defines |
+> **Draft 0.3, in development on this branch. Not released.** The published versions are 0.1.1 (stable) and 0.2.0-beta.0 (pre-release); their descriptions below are unchanged. Draft 0.3 is test networks only and has had no external security review.
+
+| Primitive | What it defines |
 |---|---|
-| Discovery | How an agent finds payable counterparties and decides what to trust |
-| Identity | A persistent, portable, locally controlled agent identity |
-| Wallet | Provider-independent wallet initialization through replaceable adapters |
-| Authority | Operator-signed policies, intents, and approvals, enforced outside the model |
-| Exchange | Payment requests, receipts, and verification, with an optional HTTP 402 binding |
+| Identity | A persistent, locally controlled Ed25519 identity, its operator, and its wallets |
+| Mandate | What the agent may spend, signed by its operator and enforced by a signer the agent cannot change |
+| Payment | Payment terms, one receipt format, and verification on the network |
+
+Adapters connect any settlement network; bindings carry payments over a transport. The HTTP binding is x402 version 2. Neither is part of the core.
+
+The signer holds the keys, the ledger and the mandate. In the reference implementation it runs under its own operating-system account, which an agent with a shell cannot read or change (`spec/SPEC.md` 3.6, `spec/THREAT_MODEL.md`). First run is three operator actions: install, confirm the default test mandate, fund from a faucet.
 
 ## Use it to
 

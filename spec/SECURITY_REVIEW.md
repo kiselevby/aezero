@@ -4,20 +4,23 @@ License: CC0 1.0. For reviewers who did not write the specification or the refer
 
 ## 1. Specification
 
-- [ ] Every document type has an unambiguous signer (`SPEC.md` §1.3) and verifiers check it.
+- [ ] Every document type has an unambiguous signer (`SPEC.md` 1.3) and verifiers check it.
 - [ ] The signature input excludes only `sig`; unknown fields are covered.
 - [ ] Canonical form is unambiguous for every allowed value (compare with RFC 8785).
-- [ ] The policy evaluation order (§5.3) cannot be bypassed by any intent, request, or approval content.
+- [ ] The evaluation order (3.3) cannot be bypassed by any intent, terms, or approval content; fees (3.2, 3.5) cannot be used to spend beyond the mandate.
+- [ ] Every negative vector in `vectors.json` is rejected, and no other malformed input you construct is accepted.
 - [ ] An approval cannot be reused, transferred to another intent, or used to override `deny`.
-- [ ] Payee verification (§6.4) cannot be satisfied by a receipt without a real, bound, sufficient settlement.
-- [ ] Atomicity requirements (§6.2, §6.4) close every double-spend and replay window you can construct.
-- [ ] Fail-closed rules (§7) cover every local file an attacker could truncate or corrupt.
-- [ ] The trust-store rules (§2.4, `DISTRIBUTION.md`) never let counterparty data add trust.
+- [ ] Payee verification (4.6) cannot be satisfied by a receipt without a real, bound, sufficient settlement.
+- [ ] Atomicity requirements (3.5, 4.4, 4.6) close every double-spend and replay window you can construct.
+- [ ] Fail-closed rules (3.5) cover every local file an attacker could truncate or corrupt.
+- [ ] Signer isolation requirements I1–I7 (3.6) hold against an agent that runs arbitrary code under its own account (`THREAT_MODEL.md` T39–T51), and isolation is reported as `verified` only when they are checked.
+- [ ] Counterparty data never adds trust (1.7, `DISTRIBUTION.md`).
 - [ ] No mechanism gives any party authority over another operator's agent (no global keys).
 
 ## 2. Reference implementation
 
-- [ ] Zero runtime and development dependencies; only `node:` built-ins.
+- [ ] Core (`src/`, `signer/`, `mcp/`, `ext/`) has zero dependencies; only `node:` built-ins.
+- [ ] The isolated signer (`signer/`): the installer, the single entry, the sudo rule, file ownership and modes, and `checkIsolation` match 3.6; the agent cannot reach the signer's state, code, operator key or another entry.
 - [ ] No network code in `ref/src/` outside adapters; adapters use only operator-configured endpoints.
 - [ ] Secret files: created with mode 0600 in a 0700 directory; never overwritten; refused if permissive.
 - [ ] No secret material in return values, errors, logs, ledgers, public files, or CLI output.

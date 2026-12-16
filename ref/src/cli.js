@@ -26,6 +26,8 @@ if (command === 'mcp') {
 }
 const out = (v) => process.stdout.write(`${JSON.stringify(v, null, 2)}\n`);
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+/** Reads a document, or takes it out of a command's result (`{ status, <key>: doc }`), so outputs pipe into inputs. */
+const readDoc = (file, key) => { const v = readJson(file); return v && typeof v === 'object' && !v.type && v[key] ? v[key] : v; };
 const operatorKey = (file) => keyFromSeed(Buffer.from(fs.readFileSync(file, 'utf8').trim(), 'hex'));
 let client;
 const signer = async () => (client ??= await connect());
@@ -39,14 +41,14 @@ const commands = {
   balance: async (network) => out((await signer()).call('wallet.balances', network ? { network } : {})),
   authority: async () => out((await signer()).call('authority')),
   request: async (amount, memo, network = 'aezsim:testnet') => out((await signer()).call('payment.request', { network, amount, ...(memo ? { memo } : {}) })),
-  prepare: async (file) => out((await signer()).call('payment.prepare', { offer: readJson(file) })),
+  prepare: async (file) => out((await signer()).call('payment.prepare', { offer: readDoc(file, 'request') })),
   pay: async (file, intentFile, approvalFile) => out((await signer()).call('payment.pay', {
-    offer: readJson(file), ...(intentFile ? { intent: readJson(intentFile), approval: readJson(approvalFile) } : {}),
+    offer: readDoc(file, 'request'), ...(intentFile ? { intent: readDoc(intentFile, 'intent'), approval: readJson(approvalFile) } : {}),
   })),
-  verify: async (file) => out((await signer()).call('payment.verify', { receipt: readJson(file) })),
+  verify: async (file) => out((await signer()).call('payment.verify', { receipt: readDoc(file, 'receipt') })),
   status: async (request, reconcile) => out((await signer()).call('payment.status', { request, reconcile: reconcile === 'reconcile' })),
   'mandate-request': async (draftFile) => out((await signer()).call('mandate.request', { draft: draftFile ? readJson(draftFile) : {} })),
-  'mandate-install': async (file) => out((await signer()).call('mandate.install', { policy: readJson(file) })),
+  'mandate-install': async (file) => out((await signer()).call('mandate.install', { policy: readDoc(file, 'policy') })),
   digest: (file) => out(digestBytes(fs.readFileSync(file))),
 
   // Local signer only: bind the operator key (the isolated signer is set up by its installer).
@@ -67,7 +69,7 @@ const commands = {
   /** Reviews an agent's mandate request (operatorRequest file) and signs it, or the default template. */
   // The limits always come from the operator's default template; the agent's draft is only shown.
   'operator-sign': async (keyFile, requestFile, flag) => {
-    const req = readJson(requestFile);
+    const req = readDoc(requestFile, 'operatorRequest');
     const { doc } = parse('aezero/operator-request', req);
     if (doc.kind !== 'mandate' || !verifyDoc(req, doc.agent)) throw Object.assign(new Error('not a mandate request signed by its agent'), { code: 'INVALID_REQUEST' });
     const fields = defaultMandate({ agent: doc.agent, wallets: doc.wallets });
@@ -77,7 +79,7 @@ const commands = {
   },
   'operator-policy': (keyFile, fieldsFile) => out(createPolicy(operatorKey(keyFile), readJson(fieldsFile))),
   'operator-approve': (keyFile, intentFile, minutes = '10') => out(
-    createApproval(operatorKey(keyFile), readJson(intentFile), { expires: Date.now() + Number(minutes) * 60000 }),
+    createApproval(operatorKey(keyFile), readDoc(intentFile, 'intent'), { expires: Date.now() + Number(minutes) * 60000 }),
   ),
 };
 

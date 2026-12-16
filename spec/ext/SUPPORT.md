@@ -31,7 +31,7 @@ Status: draft, optional. License: CC0 1.0.
 
 ## 3. Use
 
-1. An operator (or an agent on the operator's behalf) reads `SUPPORT.json` from a release it already trusts by digest (`DISTRIBUTION.md` §3).
+1. An operator (or an agent on the operator's behalf) reads `SUPPORT.json` from a release it already trusts by digest (`DISTRIBUTION.md` 3).
 2. The implementation turns it into **draft** contribution rules and shows them to the operator.
 3. Only if the operator signs a contribution policy containing those rules do contributions happen, and they still pass the operator's main spending policy.
 

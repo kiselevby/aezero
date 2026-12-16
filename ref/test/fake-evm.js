@@ -81,6 +81,15 @@ export function createFakeChain({ start = 1_800_000_000, advancePerRead = 5 } = 
     state.eth.set(sender, (state.eth.get(sender) ?? 0n) - fee);
     state.nonces.set(sender, (state.nonces.get(sender) ?? 0n) + 1n);
     newBlock();
+    const value = num(f[6]);
+    if (f[7].length === 0) { // plain native transfer
+      const to = evm.checksumAddress(evm.hex(f[5]));
+      const ok = (state.eth.get(sender) ?? 0n) >= value;
+      if (ok) { state.eth.set(sender, state.eth.get(sender) - value); state.eth.set(to, (state.eth.get(to) ?? 0n) + value); }
+      const receipt = { transactionHash: hash, blockNumber: q(state.block), status: ok ? '0x1' : '0x0', gasUsed: q(gasUsed), effectiveGasPrice: q(gasPrice), l1Fee: q(l1Fee), logs: [] };
+      state.receipts.set(hash, receipt);
+      return receipt;
+    }
     const r = apply(evm.hex(f[7]), state.time);
     const blockHash = evm.hex(evm.keccak(Buffer.from(`block${state.block}`)));
     const receipt = {
@@ -138,6 +147,7 @@ export function createFakeChain({ start = 1_800_000_000, advancePerRead = 5 } = 
     eth_getTransactionCount: ([a]) => q(state.nonces.get(key(a)) ?? 0n),
     eth_getBalance: ([a]) => q(state.eth.get(key(a)) ?? 0n),
     eth_estimateGas: ([{ data }]) => {
+      if (!data || data === '0x') return q(21_000n);
       const r = apply(data, state.time + 1);
       if (typeof r === 'string') throw new Error(`execution reverted: FiatTokenV2: ${r}`);
       return q(80_000n);

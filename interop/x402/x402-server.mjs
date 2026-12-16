@@ -3,15 +3,16 @@
 import express from 'express';
 import { paymentMiddleware, x402ResourceServer } from '@x402/express';
 import { x402Facilitator } from '@x402/core/facilitator';
+import { HTTPFacilitatorClient } from '@x402/core/server';
 import { ExactEvmScheme as ExactEvmServer } from '@x402/evm/exact/server';
 import { ExactEvmScheme as ExactEvmFacilitator } from '@x402/evm/exact/facilitator';
 import { createPublicClient, createWalletClient, http as viemHttp, verifyTypedData } from 'viem';
 import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts';
 import { baseSepolia } from 'viem/chains';
 
-const transport = viemHttp(process.env.CHAIN_URL);
+const transport = viemHttp(process.env.CHAIN_URL ?? 'https://sepolia.base.org');
 const facilitatorAccount = privateKeyToAccount(generatePrivateKey());
-const payTo = privateKeyToAccount(generatePrivateKey()).address;
+const payTo = process.env.PAY_TO ?? privateKeyToAccount(generatePrivateKey()).address;
 const pub = createPublicClient({ chain: baseSepolia, transport, pollingInterval: 250 });
 const wallet = createWalletClient({ chain: baseSepolia, transport, account: facilitatorAccount });
 
@@ -26,7 +27,10 @@ const signer = {
   getCode: (args) => pub.getCode(args),
 };
 
-const facilitator = new x402Facilitator().register('eip155:84532', new ExactEvmFacilitator(signer));
+// FACILITATOR_URL set: use that public facilitator over HTTP (the server operator's choice).
+const facilitator = process.env.FACILITATOR_URL
+  ? new HTTPFacilitatorClient({ url: process.env.FACILITATOR_URL })
+  : new x402Facilitator().register('eip155:84532', new ExactEvmFacilitator(signer));
 const resourceServer = new x402ResourceServer(facilitator).register('eip155:84532', new ExactEvmServer());
 const app = express();
 app.use(paymentMiddleware({

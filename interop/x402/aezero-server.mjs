@@ -1,15 +1,16 @@
 // Development only: a paid HTTP resource served by an AEZERO payee, speaking x402 v2.
 // It settles payments itself (no facilitator), on the chain at CHAIN_URL.
 import http from 'node:http';
-import { Home, createIdentity, Payee } from '../../ref/src/index.js';
+import fs from 'node:fs';
+import { Home, createIdentity, loadIdentity, Payee } from '../../ref/src/index.js';
 import { createBaseUsdc, BASE_SEPOLIA, usdcAsset } from '../../ref/net/base-usdc.js';
 import { paymentRequired, settlePayment } from '../../ref/net/x402.js';
 
 const adapter = createBaseUsdc({ rpc: process.env.CHAIN_URL, pollMs: 250 });
 const home = new Home(process.env.AEZERO_HOME);
-createIdentity(home);
+if (!fs.existsSync(home.file('identity.json'))) createIdentity(home);
 const payee = new Payee({ home, adapters: [adapter] });
-const wallet = payee.createWallet(BASE_SEPOLIA);
+const wallet = loadIdentity(home).wallets?.find((w) => w.network === BASE_SEPOLIA) ?? payee.createWallet(BASE_SEPOLIA);
 const PRICE = process.env.PRICE ?? '10000';
 
 const server = http.createServer((req, res) => {

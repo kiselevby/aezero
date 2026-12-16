@@ -64,7 +64,7 @@ Signed by the agent:
   "v": 1,
   "agent": "aez:ed25519:...",
   "project": "Example open-source library",
-  "income": "sha256:<digest of the income receipt>",
+  "income": "sha256:<digest of the income receipt, or of the income identifier below>",
   "request": { "type": "aezero/request", "...": "the full contribution payment request" },
   "settlement": { "network": "aezsim:testnet", "tx": "..." },
   "created": "2026-01-01T00:00:00Z",
@@ -76,7 +76,9 @@ Signed by the agent:
 
 1. the signature is valid for `agent`;
 2. on the settlement network, `settlement.tx` transferred at least `request.amount` of `request.asset` to `request.payTo`;
-3. the transaction's bound reference equals the digest of `request` (`SPEC.md` §4.2).
+3. the transaction's bound reference equals the reference for `request` (`SPEC.md` §4.2): the digest of `request`, or, with a payer-binding adapter (`SPEC.md` §4.3), `bind(digest(request), agent)`. In the second case the check also proves that `agent` made the contribution.
+
+Income that the agent settled itself (`SPEC.md` §6.6) has no receipt. Its `income` is the digest of `{ "type": "aezero-ext/income", "v": 1, "request": <request digest>, "network": <network>, "tx": <transaction> }`.
 
 A recipient project can do this without knowing the agent in advance, and without any server.
 

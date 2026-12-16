@@ -6,6 +6,7 @@
 import { signDoc, verifyDoc, digest, randomId } from '../src/crypto.js';
 import { amount, timeMs, isoTime, is, parse } from '../src/documents.js';
 import { loadIdentity, loadIdentityKey } from '../src/identity.js';
+import { referenceFor } from '../src/agent.js';
 
 const POLICY_FILE = 'contribution-policy.json';
 
@@ -31,7 +32,8 @@ const ruleKey = (r) => `${r.network}|${r.asset}|${r.payTo}`;
 
 /**
  * Applies the operator's contribution policy to one accepted income payment.
- * `income` is `{ receipt, request }` as accepted by `Payee.verifyReceipt`. Each matching
+ * `income` is `{ receipt, request }` as accepted by `Payee.verifyReceipt`, or
+ * `{ request, tx }` for a payment the agent settled itself (`Payee.acceptAuthorization`). Each matching
  * rule produces an ordinary payment through `signer.pay`, so the main policy still applies.
  * Returns one result per rule: 'contributed' (with `record`), 'skipped' (with `reason`),
  * or the signer's own status (with `reasons`). Returns [] when contributions are disabled.
@@ -49,9 +51,18 @@ export function contribute({ signer, income }) {
   // Only income this agent itself verified counts, and each income is used at most once per rule.
   const ledger = home.readLedger();
   let incomeDigest;
-  try { incomeDigest = digest(receipt); } catch { return [{ status: 'skipped', reason: 'UNVERIFIED_INCOME' }]; }
-  const verified = incomeRequest && ledger.some((e) => e.kind === 'received'
-    && e.request === digest(incomeRequest) && e.tx === receipt?.settlement?.tx && digest(e.receipt) === incomeDigest);
+  let verified;
+  try {
+    if (receipt) {
+      incomeDigest = digest(receipt);
+      verified = incomeRequest && ledger.some((e) => e.kind === 'received'
+        && e.request === digest(incomeRequest) && e.tx === receipt?.settlement?.tx && e.receipt && digest(e.receipt) === incomeDigest);
+    } else {
+      // Income the agent settled itself has no receipt: identify it by request and transaction.
+      incomeDigest = digest({ type: 'aezero-ext/income', v: 1, request: digest(incomeRequest), network: incomeRequest.network, tx: income.tx });
+      verified = ledger.some((e) => e.kind === 'received' && !e.receipt && e.request === digest(incomeRequest) && e.tx === income.tx);
+    }
+  } catch { return [{ status: 'skipped', reason: 'UNVERIFIED_INCOME' }]; }
   if (!verified) return [{ status: 'skipped', reason: 'UNVERIFIED_INCOME' }];
   const received = amount(incomeRequest.amount);
   const results = [];
@@ -80,7 +91,7 @@ export function contribute({ signer, income }) {
     if (paid.status !== 'paid') { results.push({ project: rule.project, status: paid.status, reasons: paid.reasons }); continue; }
     const record = signDoc({
       type: 'aezero-ext/contribution', v: 1, agent: identity.id, project: rule.project,
-      income: digest(receipt), request, settlement: paid.receipt.settlement, created: isoTime(now),
+      income: incomeDigest, request, settlement: paid.receipt.settlement, created: isoTime(now),
     }, loadIdentityKey(home));
     home.appendLedger({ at: isoTime(now), kind: 'contribution', rule: ruleKey(rule), amount: share.toString(), record });
     results.push({ project: rule.project, status: 'contributed', record });
@@ -99,11 +110,13 @@ export function verifyContribution(record, adapters) {
   try { ({ doc: request } = parse('aezero/request', record.request)); } catch { return { ok: false, code: 'INVALID_RECORD' }; }
   const adapter = adapters.find((a) => a.networks.some((n) => n.network === record.settlement?.network));
   if (!adapter) return { ok: false, code: 'NO_ADAPTER' };
-  const tx = adapter.confirm(record.settlement);
+  // With a payer-binding adapter the reference also proves that `agent` made the payment.
+  const reference = referenceFor(adapter, digest(record.request), record.agent);
+  const tx = adapter.confirm({ ...record.settlement, reference });
   if (!tx) return { ok: false, code: 'SETTLEMENT_NOT_FOUND' };
   if (tx.to !== request.payTo || tx.asset !== request.asset || amount(tx.amount) < amount(request.amount)) {
     return { ok: false, code: 'SETTLEMENT_MISMATCH' };
   }
-  if (tx.reference !== digest(record.request)) return { ok: false, code: 'SETTLEMENT_NOT_BOUND' };
+  if (tx.reference !== reference) return { ok: false, code: 'SETTLEMENT_NOT_BOUND' };
   return { ok: true };
 }

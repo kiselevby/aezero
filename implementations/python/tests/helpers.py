@@ -50,7 +50,7 @@ class World:
         if payees is not None:
             policy_over['payees'] = payees
         self.policy = make_policy(policy_fields(self.payer_id, **policy_over), self.operator)
-        self.payer_home.install_policy(self.policy)
+        self.payer_home.install_policy(self.policy, NOW)
         if fund:
             self.payee_adapter.mint(self.payer_wallet['address'], 'native', fund)
         self.payer = Signer(self.payer_home, [self.adapter])

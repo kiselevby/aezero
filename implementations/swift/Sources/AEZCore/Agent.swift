@@ -1,15 +1,47 @@
 import Foundation
 
-/// Networks this implementation has a trusted adapter for, and their classification.
+/// Networks this implementation has an adapter for. Their classification is part of the code (the
+/// signer's protected configuration, SPEC 1.5): all of them are testnets. Any other network is mainnet.
 public let supportedTestnets: Set<String> = [SimNet.network]
 
-public enum Agent {
-    // MARK: wallet (SPEC 4.1)
+/// This signer runs in the caller's own account and has no isolation mechanism, so its isolation is
+/// never verified (SPEC 3.6). Evaluation therefore refuses every mainnet network.
+public let isolationVerified = false
 
-    public static func createWallet(home: Home, statePath: String) throws -> JSON {
+public enum Agent {
+    static func line(_ now: Timestamp, _ kind: String, _ fields: KeyValuePairs<String, JSON>) -> JSON {
+        .object([("at", .string(now.string)), ("kind", .string(kind))] + fields.map { ($0.key, $0.value) })
+    }
+
+    // MARK: status (SPEC 3.6 verification report)
+
+    public static func status(home: Home, now: Timestamp) throws -> JSON {
         try home.lock(); defer { home.unlock() }
-        try home.checkPermissions()
-        var id = try home.identity()
+        let (identity, ledger, policy) = try home.loadState(now: now)
+        var mandate: JSON = .null
+        if let p = policy {
+            mandate = .obj(["digest": .string(digest(p)), "issued": p["issued"] ?? .null, "expires": p["expires"] ?? .null,
+                            "currentlyValid": .bool(policyValid(p, identity: identity, now: now))])
+        }
+        return .obj([
+            "id": identity["id"]!, "operator": identity["operator"] ?? .null,
+            "isolation": .string(isolationVerified ? "verified" : "unverified"),
+            "isolationChecks": .obj([
+                "separateIdentity": .bool(false), "stateNotWritableByCaller": .bool(false),
+                "clockNotSettableByCaller": .bool(false),
+            ]),
+            "networks": .object(supportedTestnets.sorted().map { ($0, .string("testnet")) }),
+            "mandate": mandate,
+            "ledgerEntries": .int(Int64(ledger.count)),
+            "unresolvedPending": .int(Int64(LedgerView.unresolvedPending(ledger).count)),
+        ])
+    }
+
+    // MARK: wallet (SPEC 2.2)
+
+    public static func createWallet(home: Home, statePath: String, now: Timestamp) throws -> JSON {
+        try home.lock(); defer { home.unlock() }
+        var (id, _, _) = try home.loadState(now: now)
         let network = SimNet.network
         let kp: KeyPair
         if let w = home.wallet(id, network: network) {
@@ -33,13 +65,14 @@ public enum Agent {
                      "balance": .string(bal)])
     }
 
-    // MARK: operator (SPEC 3.1)
+    // MARK: operator (SPEC 2.1)
 
-    public static func setOperator(home: Home, operatorKey: String) throws -> JSON {
-        guard publicKey(fromId: operatorKey) != nil else { throw AEZError("INVALID_KEY", "not an aez:ed25519 key") }
+    public static func setOperator(home: Home, operatorKey: String, now: Timestamp) throws -> JSON {
+        guard Schema.isKey(operatorKey), publicKey(fromId: operatorKey) != nil else {
+            throw AEZError("INVALID_KEY", "not an aez:ed25519 key")
+        }
         try home.lock(); defer { home.unlock() }
-        try home.checkPermissions()
-        var id = try home.identity()
+        var (id, _, _) = try home.loadState(now: now)
         if let cur = str(id, "operator") {
             if cur == operatorKey { return id }
             throw AEZError("OPERATOR_IMMUTABLE", "operator is already set; rotating it requires a new identity")
@@ -49,28 +82,64 @@ public enum Agent {
         return try home.identity()
     }
 
+    // MARK: mandate installation (SPEC 3.2)
+
+    /// Installs a mandate only if it is signed by the operator, names this agent, is current
+    /// (`now` in `[issued, expires)`), and its `issued` is later than that of the installed one.
     public static func installPolicy(home: Home, policy: JSON, now: Timestamp) throws -> JSON {
         try home.lock(); defer { home.unlock() }
-        try home.checkPermissions()
-        let id = try home.identity()
+        let (id, _, current) = try home.loadState(now: now)
         guard str(id, "operator") != nil else { throw AEZError("NO_OPERATOR", "identity has no operator") }
-        guard policyWellFormed(policy), verifySig(policy, expectedKey: str(id, "operator")),
-              str(policy, "agent") == str(id, "id")
-        else { throw AEZError("INVALID_POLICY", "policy not signed by the operator for this agent") }
+        guard policySignedForAgent(policy, identity: id) else {
+            throw AEZError("INVALID_POLICY", "mandate not signed by the operator for this agent")
+        }
+        guard policyValid(policy, identity: id, now: now) else {
+            throw AEZError("STALE_MANDATE", "mandate is not current")
+        }
+        if let cur = current {
+            guard let curIssued = str(cur, "issued").flatMap(Timestamp.parse) else {
+                throw AEZError("CORRUPTED_STATE", "installed mandate unreadable")
+            }
+            guard curIssued < Timestamp.parse(str(policy, "issued")!)! else {
+                throw AEZError("STALE_MANDATE", "mandate is not newer than the installed one")
+            }
+        }
         try Home.writeAtomic(home.policyPath, Data((policy.canonical + "\n").utf8), mode: 0o644)
-        return .obj(["installed": .bool(true), "digest": .string(digest(policy)),
-                     "currentlyValid": .bool(policyValid(policy, identity: id, now: now))])
+        return .obj(["installed": .bool(true), "digest": .string(digest(policy)), "currentlyValid": .bool(true)])
     }
 
-    // MARK: request (SPEC 6.1)
+    // MARK: operator requests (SPEC 3.4)
+
+    static func operatorRequest(home: Home, identity: JSON, kind: String, fields: [(String, JSON)], now: Timestamp) throws -> JSON {
+        let doc = JSON.object([("type", .string("aezero/operator-request")), ("v", .int(1)), ("kind", .string(kind)),
+                               ("agent", identity["id"]!)] + fields + [("created", .string(now.string))])
+        let signed = try home.identityKey().sign(doc)
+        try Schema.validate(signed, expectedType: "aezero/operator-request")
+        return signed
+    }
+
+    /// Kind `mandate`: proposes a mandate for the operator to review and sign. `draft` holds the
+    /// mandate fields, unsigned; `agent` defaults to this identity.
+    public static func mandateRequest(home: Home, draft: JSON, now: Timestamp) throws -> JSON {
+        guard case let .object(fields) = draft else { throw AEZError("INVALID_DRAFT", "draft must be an object") }
+        try home.lock(); defer { home.unlock() }
+        let (id, _, _) = try home.loadState(now: now)
+        var d = JSON.object([("type", .string("aezero/policy")), ("v", .int(1))]
+            + fields.filter { !["type", "v", "sig"].contains($0.0) })
+        if d["agent"] == nil { d = d.setting("agent", id["id"]!) }
+        guard str(d, "agent") == str(id, "id") else { throw AEZError("INVALID_DRAFT", "draft names another agent") }
+        return try operatorRequest(home: home, identity: id, kind: "mandate",
+                                   fields: [("draft", d), ("wallets", id["wallets"] ?? .array([]))], now: now)
+    }
+
+    // MARK: payment terms (SPEC 4.1)
 
     public static func makeRequest(home: Home, amount: String, ttl: Int64, memo: String?, now: Timestamp) throws -> JSON {
-        guard Amount.isValid(amount) else { throw AEZError("INVALID_AMOUNT", "amount must be a decimal string") }
+        guard Schema.isAmount(amount) else { throw AEZError("INVALID_AMOUNT", "amount must be a decimal string") }
         guard ttl > 0 else { throw AEZError("INVALID_TTL", "ttl must be positive") }
+        if let m = memo, !Schema.isText(m) { throw AEZError("INVALID_MEMO", "memo must be 1 to 2048 characters") }
         try home.lock(); defer { home.unlock() }
-        try home.checkPermissions()
-        let id = try home.identity()
-        _ = try home.ledger()
+        let (id, _, _) = try home.loadState(now: now)
         guard let w = home.wallet(id, network: SimNet.network), let payTo = str(w, "address") else {
             throw AEZError("NO_WALLET", "no wallet on \(SimNet.network)")
         }
@@ -82,31 +151,11 @@ public enum Agent {
         ])
         if let m = memo { doc = doc.setting("memo", .string(m)) }
         let signed = try home.identityKey().sign(doc)
-        try home.append(.obj(["at": .string(now.string), "kind": .string("issued"), "request": signed]))
+        try home.append(line(now, "issued", ["request": signed]))
         return signed
     }
 
-    // MARK: input extraction (SPEC 2.3, 6.5)
-
-    /// Accepts a bare request or a 402 body. Only the request document is taken from a 402 body.
-    public static func extractRequest(_ input: JSON) throws -> JSON {
-        if isType(input, "aezero/request") { return input }
-        if let ext = input["extensions"]?["aezero"], let r = ext["request"] {
-            guard ext["protocol"]?.stringValue == "aezero/1" else { throw AEZError("INVALID_REQUEST", "unsupported protocol") }
-            return r
-        }
-        throw AEZError("INVALID_REQUEST", "no aezero request found")
-    }
-
-    static func requestWellFormed(_ r: JSON) -> Bool {
-        guard isType(r, "aezero/request"), let id = str(r, "id"), id.count >= 22, id.count <= 128, B64URLchars(id),
-              str(r, "network") != nil, str(r, "asset") != nil, let a = str(r, "amount"), Amount.isValid(a),
-              let p = str(r, "payTo"), !p.isEmpty, let e = str(r, "expires"), Timestamp.parse(e) != nil else { return false }
-        if let m = r["memo"], m.stringValue == nil { return false }
-        return true
-    }
-
-    // MARK: reconciliation (SPEC 6.2)
+    // MARK: reconciliation (SPEC 4.4)
 
     /// Resolves unresolved `pending` entries by looking up their reference from the agent's own address.
     static func reconcile(home: Home, identity: JSON, statePath: String, now: Timestamp) throws {
@@ -115,15 +164,13 @@ public enum Agent {
             guard let intent = e["intent"], let net = str(intent, "network"), supportedTestnets.contains(net),
                   let w = home.wallet(identity, network: net), let from = str(w, "address"),
                   let ref = str(intent, "request"), let iid = str(intent, "id") else { continue }
-            if let (tx, _) = try SimNet.lookup(statePath: statePath, reference: ref, from: from) {
+            if let (tx, _) = try SimNet.lookup(statePath: statePath, reference: SimNet.reference(request: ref), from: from) {
                 let receipt = try makeReceipt(home: home, identity: identity, request: ref, network: net, tx: tx, now: now)
-                try home.append(.obj(["at": .string(now.string), "kind": .string("payment"), "intent": intent,
-                                      "settlement": .obj(["network": .string(net), "tx": .string(tx)]),
-                                      "receipt": receipt]))
+                try home.append(line(now, "payment", ["intent": intent, "receipt": receipt, "fee": SimNet.noFee]))
             } else {
                 // aezsim lookups are final: nothing was transferred.
-                try home.append(.obj(["at": .string(now.string), "kind": .string("aborted"),
-                                      "intent": .obj(["id": .string(iid)]), "reason": .string("NOT_FOUND_ON_NETWORK")]))
+                try home.append(line(now, "aborted", ["intent": .obj(["id": .string(iid)]),
+                                                      "reason": .string("NOT_FOUND_ON_NETWORK")]))
             }
         }
     }
@@ -136,32 +183,25 @@ public enum Agent {
         ]))
     }
 
-    // MARK: pay (SPEC 6.2)
+    // MARK: pay (SPEC 4.4)
 
     static func refused(_ code: String) -> JSON { .obj(["status": .string("refused"), "reasons": .array([.string(code)])]) }
 
-    public static func pay(home: Home, statePath: String, input: JSON, now: Timestamp) -> JSON {
+    /// Pays the payment terms in `input` (raw bytes of a plain `aezero/request` document).
+    public static func pay(home: Home, statePath: String, input: Data, now: Timestamp) -> JSON {
         do {
             try home.lock()
         } catch let e as AEZError { return refused(e.code) } catch { return refused("CORRUPTED_STATE") }
         defer { home.unlock() }
         do {
-            // Local state first: fail closed.
-            try home.checkPermissions()
-            let identity = try home.identity()
-            _ = try home.ledger()
-            let policy: JSON?
-            do { policy = try home.policy() } catch { throw AEZError("CORRUPTED_STATE", "policy unreadable") }
+            // Refusals in the order of the table in 4.4: local state first (fail closed).
+            let (identity, _, policy) = try home.loadState(now: now)
 
-            // 1. Validate the request.
-            let request = try extractRequest(input)
-            guard requestWellFormed(request) else { return refused("INVALID_REQUEST") }
-            if let payee = str(request, "payee") {
-                if !verifySig(request, expectedKey: payee) { return refused("INVALID_REQUEST_SIGNATURE") }
-            } else if request["payee"] != nil || request["sig"] != nil {
-                return refused("INVALID_REQUEST_SIGNATURE")
-            }
-            if Timestamp.parse(str(request, "expires")!)! < now { return refused("REQUEST_EXPIRED") }
+            // 1. Validate the terms.
+            let request: JSON
+            do { request = try Schema.parse(input, expectedType: "aezero/request") } catch { return refused("INVALID_REQUEST") }
+            if !Schema.verifySignature(request) { return refused("INVALID_REQUEST_SIGNATURE") }
+            if !(now < Timestamp.parse(str(request, "expires")!)!) { return refused("REQUEST_EXPIRED") }
 
             // Resolve earlier interrupted payments before looking at this one.
             try reconcile(home: home, identity: identity, statePath: statePath, now: now)
@@ -174,7 +214,7 @@ public enum Agent {
                 return refused("PAYMENT_PENDING")
             }
 
-            // 2. Network.
+            // 2. Network: adapter and wallet.
             let network = str(request, "network")!
             guard supportedTestnets.contains(network) else { return refused("NO_ADAPTER") }
             guard let w = home.wallet(identity, network: network), let from = str(w, "address") else { return refused("NO_WALLET") }
@@ -182,57 +222,58 @@ public enum Agent {
             guard SimNet.address(publicRaw: wkey.publicRaw) == from else { return refused("INVALID_IDENTITY") }
 
             // 3. Intent and evaluation.
+            let asset = str(request, "asset")!, amount = str(request, "amount")!
             let intent = try home.identityKey().sign(.obj([
                 "type": .string("aezero/intent"), "v": .int(1), "id": .string(randomId()),
                 "agent": .string(str(identity, "id")!), "request": .string(rd), "network": .string(network),
-                "asset": .string(str(request, "asset")!), "amount": .string(str(request, "amount")!),
+                "asset": .string(asset), "amount": .string(amount),
                 "payTo": .string(str(request, "payTo")!), "created": .string(now.string),
             ]))
             let d = evaluate(identity: identity, policy: policy, intent: intent, ledger: ledger, now: now,
-                             testnets: supportedTestnets)
+                             testnets: supportedTestnets, isolated: isolationVerified)
             let reasons = JSON.array(d.reasons.map { .string($0) })
             if d.decision == "deny" { return .obj(["status": .string("deny"), "reasons": reasons]) }
             if d.decision == "approval-required" {
-                return .obj(["status": .string("approval-required"), "reasons": reasons,
-                             "approvalRequest": .obj(["type": .string("aezero/approval-request"), "v": .int(1),
-                                                      "intent": intent, "reasons": reasons])])
+                let req = try operatorRequest(home: home, identity: identity, kind: "approval",
+                                              fields: [("intent", intent), ("reasons", reasons)], now: now)
+                return .obj(["status": .string("approval-required"), "reasons": reasons, "intent": intent,
+                             "operatorRequest": req])
             }
 
-            // Balance check: ask for funds instead of paying.
-            let asset = str(request, "asset")!, amount = str(request, "amount")!
+            // After evaluation: fees under the mandate (3.2). aezsim reports no fee.
+            guard let p = policy, feesAllowed(policy: p, ledger: ledger, now: now, network: network, maxFee: SimNet.maxFee,
+                                              paymentAsset: asset, paymentAmount: amount)
+            else { return refused("FEES_NOT_ALLOWED") }
+
+            // Balance check: ask the operator for funds instead of paying.
             let bal = try SimNet.load(statePath).balance(from, asset)
             if Amount.compare(bal, amount) < 0 {
-                let fr = try home.identityKey().sign(.obj([
-                    "type": .string("aezero/funding-request"), "v": .int(1), "agent": .string(str(identity, "id")!),
-                    "network": .string(network), "asset": .string(asset), "address": .string(from),
-                    "amount": .string(Amount.sub(amount, bal)), "reason": .string("Payment for request " + rd),
-                    "created": .string(now.string),
-                ]))
+                let fr = try operatorRequest(home: home, identity: identity, kind: "funding", fields: [
+                    ("network", .string(network)), ("asset", .string(asset)), ("address", .string(from)),
+                    ("amount", .string(Amount.sub(amount, bal))), ("reason", .string("Payment for request " + rd)),
+                ], now: now)
                 return .obj(["status": .string("funding-required"), "reasons": .array([.string("INSUFFICIENT_FUNDS")]),
-                             "fundingRequest": fr])
+                             "operatorRequest": fr])
             }
 
             // 4. Pending first, then transfer.
-            try home.append(.obj(["at": .string(now.string), "kind": .string("pending"), "intent": intent]))
+            try home.append(line(now, "pending", ["intent": intent]))
             if ProcessInfo.processInfo.environment["AEZERO_TEST_CRASH"] == "before-transfer" { exit(70) }
             let tx: String
             do {
                 tx = try SimNet.transfer(statePath: statePath, wallet: wkey, to: str(request, "payTo")!, asset: asset,
-                                         amount: amount, reference: rd)
+                                         amount: amount, reference: SimNet.reference(request: rd))
             } catch let f as SimNet.Failure where f != .unreadableState {
-                try home.append(.obj(["at": .string(now.string), "kind": .string("aborted"),
-                                      "intent": .obj(["id": intent["id"]!]), "reason": .string("\(f)")]))
+                try home.append(line(now, "aborted", ["intent": .obj(["id": intent["id"]!]), "reason": .string("\(f)")]))
                 return .obj(["status": .string("aborted"), "reasons": .array([.string("NOT_TRANSFERRED")])])
             } catch {
                 return .obj(["status": .string("unresolved"), "reasons": .array([.string("OUTCOME_UNKNOWN")])])
             }
             if ProcessInfo.processInfo.environment["AEZERO_TEST_CRASH"] == "after-transfer" { exit(70) }
 
-            // 5. Payment entry and receipt.
+            // 5. Payment entry with receipt and fee.
             let receipt = try makeReceipt(home: home, identity: identity, request: rd, network: network, tx: tx, now: now)
-            try home.append(.obj(["at": .string(now.string), "kind": .string("payment"), "intent": intent,
-                                  "settlement": .obj(["network": .string(network), "tx": .string(tx)]),
-                                  "receipt": receipt]))
+            try home.append(line(now, "payment", ["intent": intent, "receipt": receipt, "fee": SimNet.noFee]))
             return .obj(["status": .string("paid"), "receipt": receipt])
         } catch let e as AEZError {
             return refused(e.code)
@@ -241,45 +282,54 @@ public enum Agent {
         }
     }
 
-    // MARK: verify (SPEC 6.4)
+    // MARK: verify (SPEC 4.6)
 
-    static func fail(_ code: String) -> JSON { .obj(["ok": .bool(false), "code": .string(code)]) }
+    /// `code` is the informative code of 4.6; `detail` says which check failed.
+    static func fail(_ code: String, _ detail: String? = nil) -> JSON {
+        .obj(["ok": .bool(false), "code": .string(code), "detail": .string(detail ?? code)])
+    }
 
-    public static func verify(home: Home, statePath: String, receipt: JSON, now: Timestamp) -> JSON {
+    public static func verify(home: Home, statePath: String, receipt input: Data, now: Timestamp) -> JSON {
         do { try home.lock() } catch let e as AEZError { return fail(e.code) } catch { return fail("CORRUPTED_STATE") }
         defer { home.unlock() }
         do {
-            try home.checkPermissions()
-            _ = try home.identity()
-            let ledger = try home.ledger()
-            guard isType(receipt, "aezero/receipt"), let rd = str(receipt, "request"), isDigest(rd),
-                  let payer = str(receipt, "payer"), let net = str(receipt["settlement"], "network"),
-                  let tx = str(receipt["settlement"], "tx"), let c = str(receipt, "created"), Timestamp.parse(c) != nil
-            else { return fail("INVALID_RECEIPT") }
-            // 1. signature by payer
-            guard verifySig(receipt, expectedKey: payer) else { return fail("INVALID_RECEIPT_SIGNATURE") }
-            // 2. a request this payee issued, on the same network
+            let (_, ledger, _) = try home.loadState(now: now)
+            // 1. format and signature by payer
+            let receipt: JSON
+            do { receipt = try Schema.parse(input, expectedType: "aezero/receipt") } catch {
+                return fail("INVALID_RECEIPT", "FORMAT")
+            }
+            guard Schema.verifySignature(receipt) else { return fail("INVALID_RECEIPT", "SIGNATURE") }
+            let rd = str(receipt, "request")!, payer = str(receipt, "payer")!
+            let settlement = receipt["settlement"]!, net = str(settlement, "network")!
+            // 2. terms this payee issued, on the same network (expiry is not checked here)
             guard let issued = ledger.first(where: { str($0, "kind") == "issued" && $0["request"].map(digest) == rd }),
                   let req = issued["request"] else { return fail("UNKNOWN_REQUEST") }
-            guard str(req, "network") == net else { return fail("NETWORK_MISMATCH") }
+            guard str(req, "network") == net else { return fail("UNKNOWN_REQUEST", "NETWORK_MISMATCH") }
             guard supportedTestnets.contains(net) else { return fail("NO_ADAPTER") }
-            // 3. on-network confirmation
-            guard let rec = try SimNet.confirm(statePath: statePath, tx: tx) else { return fail("TX_NOT_FOUND") }
+            // 3. on-network confirmation by our own adapter
+            guard let tx = str(settlement, "tx") else { return fail("NOT_SETTLED", "NO_TRANSACTION") }
+            guard let rec = try SimNet.confirm(statePath: statePath, tx: tx) else { return fail("NOT_SETTLED", "TX_NOT_FOUND") }
             guard str(rec, "to") == str(req, "payTo"), str(rec, "asset") == str(req, "asset") else {
-                return fail("SETTLEMENT_MISMATCH")
+                return fail("NOT_SETTLED", "SETTLEMENT_MISMATCH")
             }
             guard let amt = str(rec, "amount"), Amount.isValid(amt), Amount.compare(amt, str(req, "amount")!) >= 0 else {
-                return fail("UNDERPAID")
+                return fail("NOT_SETTLED", "UNDERPAID")
             }
-            // 4. reference binding
-            guard str(rec, "reference") == rd else { return fail("REFERENCE_MISMATCH") }
-            // 5. replay protection
+            // 4. reference: aezsim cannot bind the payer, so the payment is anonymous and the reference is the digest
+            let reference = SimNet.reference(request: rd)
+            guard str(rec, "reference") == reference else { return fail("WRONG_REFERENCE") }
+            // 5. replay
             if ledger.contains(where: { str($0, "kind") == "received" && (str($0, "request") == rd || str($0, "tx") == tx) }) {
-                return fail("REPLAYED")
+                return fail("REPLAY")
             }
-            try home.append(.obj(["at": .string(now.string), "kind": .string("received"), "request": .string(rd),
-                                  "tx": .string(tx), "receipt": receipt]))
-            return .obj(["ok": .bool(true)])
+            // 6. aezsim transactions are final when recorded.
+            try home.append(line(now, "received", [
+                "request": .string(rd), "tx": .string(tx), "reference": .string(reference), "payer": .string(payer),
+                "bound": .bool(SimNet.bindsPayer), "fee": SimNet.noFee, "network": .string(net),
+            ]))
+            // An anonymous payment's `payer` is not proof of who paid (4.6).
+            return .obj(["ok": .bool(true), "bound": .bool(SimNet.bindsPayer), "request": .string(rd), "tx": .string(tx)])
         } catch let e as AEZError {
             return fail(e.code)
         } catch {

@@ -95,29 +95,42 @@ def _pairs(pairs):
     return d
 
 
-def _check_ints(v):
-    if isinstance(v, bool) or v is None or isinstance(v, str):
+def _has_surrogate(s):
+    return any(0xD800 <= ord(ch) <= 0xDFFF for ch in s)
+
+
+def check_value(v):
+    """Raise ValueError unless v is inside the aezero value space (SPEC 1.1): strings without
+    unpaired surrogates, booleans, null, arrays, objects with string keys, safe integers."""
+    if isinstance(v, bool) or v is None:
         return
-    if isinstance(v, int):
+    if isinstance(v, str):
+        if _has_surrogate(v):
+            raise ValueError('unpaired surrogate')
+    elif isinstance(v, int):
         if abs(v) > MAX_SAFE:
             raise ValueError('integer out of range')
     elif isinstance(v, list):
         for x in v:
-            _check_ints(x)
+            check_value(x)
     elif isinstance(v, dict):
-        for x in v.values():
-            _check_ints(x)
+        for k, x in v.items():
+            if not isinstance(k, str) or _has_surrogate(k):
+                raise ValueError('bad key')
+            check_value(x)
+    else:
+        raise ValueError('non-integer number or unknown value')
 
 
 def parse_json(data):
     """Strictly parse JSON text (str or bytes) into the aezero value space.
 
     Raises ValueError on floats, NaN/Infinity, duplicate keys, unsafe integers,
-    or invalid UTF-8.
+    unpaired surrogates (a valid escaped pair decodes to one character), or invalid UTF-8.
     """
     if isinstance(data, (bytes, bytearray)):
         data = bytes(data).decode('utf-8')  # strict
     v = json.loads(data, parse_float=_reject_float, parse_constant=_reject_const,
                    object_pairs_hook=_pairs)
-    _check_ints(v)
+    check_value(v)
     return v

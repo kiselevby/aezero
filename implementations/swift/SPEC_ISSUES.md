@@ -1,5 +1,7 @@
 # Spec issues found while implementing aezero/1 from the written specification
 
+The sections before "Draft 0.3" were written against draft 0.2 and use its section numbers.
+
 Severity: [H] interoperability or safety can break between correct-looking implementations;
 [M] implementations will likely diverge in observable behavior; [L] clarity / edge case.
 
@@ -98,3 +100,141 @@ Severity: [H] interoperability or safety can break between correct-looking imple
 26. [L] **Adapter name** in wallet entries is free text; vectors use `sim-ledger`. Used that.
 27. [L] **Look-up "from" matching** uses the `from` address only; a payer that sends two transfers with
     the same reference resolves to the first. Choice: first match in `txs` order.
+
+## Draft 0.3
+
+Section numbers below are those of draft 0.3.
+
+### Conformance and vectors
+
+28. [H] **Stage of the "signature with padding" negative vector (9, 1.3, schemas.json).** The vector is
+    marked `check: "signature"`, but `schemas.json` `$defs/sig.value` has the pattern `^[A-Za-z0-9_-]{86}$`,
+    which a padded value (88 characters with `==`) fails, so any implementation that validates the schema
+    while parsing (1.1: patterns are part of the document rules) rejects it at the parse stage instead.
+    Decision: the parse stage checks only that `sig` is an object; the formats of `sig.alg`, `sig.key` and
+    `sig.value` are checked by signature verification. The document is rejected either way. Suggest either
+    changing the vector to `check: "parse"` or saying that `sig` formats belong to the signature stage.
+29. [L] **"non-canonical base64url key" vector does not isolate the rule it names (9, 1.3).** Its `payee`
+    (`...KBAEup`) differs from `sig.key` (`...KBAEuo`) as a string, so a verifier with a lax base64url decoder
+    still rejects it because the keys are not equal. It does not test that a decoder rejects non-zero
+    trailing bits. This implementation rejects the key in both ways; the self-test covers the decoder
+    rule separately. Suggest a vector whose `payee` and `sig.key` are both the non-canonical string.
+30. [M] **Signature bytes (9 item 1, 1.3).** Draft 0.3 says signers that follow RFC 8032 exactly reproduce
+    the signature bytes, but it does not say whether reproducing them is required. Platform libraries (here
+    CryptoKit) randomize Ed25519. Decision: this implementation now signs with its own RFC 8032 code
+    (checked by the platform verifier before use) and reproduces every vector signature byte for byte.
+31. [L] **Parse stage scope for nested documents (9, schemas.json).** `operator-request.intent` refers to
+    `$defs/intent`, which requires `sig`; it is unstated whether the nested intent's signature (and that its
+    `agent` equals the request's `agent`) is part of verifying an operator request. Decision: the nested
+    intent is schema-checked at parse and its signature checked, by the same `agent` key, at the signature
+    stage.
+
+### Documents and formats
+
+32. [M] **What a "valid 32-byte encoding" of a public key is (1.3).** Not defined whether a y coordinate
+    `>= p`, `x = 0` with the sign bit set, points off the curve, or small-order points are invalid.
+    Decision: reject non-canonical encodings (y >= p, and the sign bit with x = 0) and points off the curve;
+    accept small-order points. RFC 8032 decoding only requires the first two.
+33. [L] **Length of `text` fields (schemas.json `$defs/text`).** `minLength`/`maxLength` count characters;
+    the spec does not say whether that is code points, UTF-16 units or bytes. Decision: Unicode code points
+    (JSON Schema semantics).
+34. [L] **`operator-request` kinds (3.4, schemas.json `oneOf`).** Fields belonging to another kind (e.g. a
+    `network` on kind `approval`) are allowed by the schema but have no meaning; 1.7 says to discard them.
+    A `kind` outside the three is rejected by the `oneOf`, while 1.1 says unknown *types* are rejected but
+    is silent about unknown kinds. Decision: reject an unknown kind; ignore other kinds' fields.
+35. [L] **Shape of the `mandate` draft (3.4).** "the fields of a mandate, unsigned" does not say whether
+    `type` and `v` are included or whether `agent` may be omitted. Decision: the draft is a complete
+    unsigned `aezero/policy` object (`type`, `v`, `agent` of the requesting identity, no `sig`); `wallets`
+    is copied from the identity.
+36. [L] **Funding request amount (3.4, 4.4)** is still the open question of item 10: full payment amount
+    or shortfall. Decision unchanged: shortfall. `reason` is free text naming the terms digest.
+37. [L] **No canonical form for `aezsim:testnet` transaction ids (4.6 step 5, Appendix B).** Appendix A
+    defines canonical forms only for EVM. Decision: aezsim tx ids are compared as exact strings (they are
+    produced as lowercase hex, and `confirm` looks them up exactly, so an uppercase variant is not found and
+    cannot be replayed).
+
+### Time
+
+38. [M] **CLOCK_ROLLBACK scope (3.6 I6, 4.4).** I6 requires refusal "when the current time is earlier than
+    the latest `at` in its ledger", and 4.4 lists it for paying. It is unstated whether payee operations
+    (issuing terms, verifying receipts) and read-only queries also refuse. Decision: every command that
+    loads signer state checks it, including `request`, `verify`, `wallet`, `set-operator`, `install-policy`
+    and `status`. A side effect for tests: once any entry is written at a later time, the same home cannot
+    be used at an earlier simulated time.
+39. [L] **Semantic change of existing documents (Appendix C, 1.5).** Appendix C says documents of draft 0.2
+    are unchanged, but half-open windows change their meaning: a draft 0.2 mandate or request was valid at
+    the instant `expires`; under draft 0.3 it is not. Implementations of both drafts disagree at exactly
+    that second. Decision: draft 0.3 semantics only (`now >= expires` is expired, for mandates and terms).
+
+### Mandate and ledger
+
+40. [H] **What "fits" means for a fee (3.2).** "refused unless that entry exists and the action's maximum
+    fee fits in it" does not say which limits the fee must fit: `maxPerPayment`, what remains of
+    `maxPerPeriod`, or both; whether the payment amount is added when the fee is in the same asset; and
+    whether `approvalAbove` applies to fees. Decision: the fee, plus the payment amount when it is in the
+    same network and asset, must be at most `maxPerPayment`, and `spent` + that sum must be at most
+    `maxPerPeriod`; `approvalAbove` does not apply to fees.
+41. [M] **Actions on networks without fees (3.2, 6, `FEES_NOT_ALLOWED`).** "An action that may pay a fee"
+    suggests no fee entry is needed when the adapter's maximum fee is zero, but this is not stated, and
+    the rule would otherwise force a `native` entry into every mandate. Decision: an adapter maximum fee of
+    zero (aezsim) needs no limits entry; `FEES_NOT_ALLOWED` is never returned on `aezsim:testnet`.
+42. [M] **Shape and network of recorded fees (3.5, 6).** Section 6 has adapters report
+    `fee: { asset, amount }` with no network, and the `received` entry has no `network` field, so an
+    implementation cannot tell which network's limit entry a `received` fee counts against. Decision: a fee
+    object may carry `network`; otherwise it belongs to the intent's network (`payment`, `pending`) or to a
+    `network` field this implementation adds to `received` entries. A `received` fee with no network
+    counts against nothing (there is none on aezsim).
+43. [M] **Fees of unresolved `pending` entries (3.3 step 6, 3.5).** Step 6 sums "amount (and fees)" of
+    spending entries, and unresolved `pending` entries are spending entries, but the `pending` row has no
+    `fee` field and the fee is not known until settlement. Decision: a `fee` member on a `pending` entry
+    (for example a maximum fee) counts while the entry is unresolved; this implementation writes none.
+44. [L] **"later" in the definition of an unresolved `pending` entry (3.5).** Later in file order or by
+    `at`? Entries can share an `at`. Decision: file order. An `aborted` entry that appears before its
+    `pending` entry does not resolve it.
+45. [L] **`bound` field of `received` (3.5).** Its type is not given. Decision: boolean (`false` on aezsim).
+46. [M] **STALE_MANDATE scope (3.2).** "A signer installs a mandate only if it is valid (signed by the
+    operator, for this agent, current) and its `issued` is later ... Otherwise it refuses with
+    `STALE_MANDATE`." It reads as if a forged or wrong-agent mandate is also `STALE_MANDATE`. Decision: a
+    schema, signature or agent failure is `INVALID_POLICY`; a mandate that is not current (now outside
+    `[issued, expires)`, including one issued in the future) or not newer than the installed one is
+    `STALE_MANDATE`. Re-installing the same mandate is therefore refused. Note that "current" forbids
+    installing a mandate ahead of its `issued` time.
+47. [L] **Installed mandate unreadable during install (3.2, 3.5).** If the installed mandate cannot be read,
+    "later than the one it replaces" cannot be decided. Decision: `CORRUPTED_STATE` (fail closed), not a
+    silent replacement.
+
+### Paying and verifying
+
+48. [M] **Order of refusals versus state checks (4.4).** The table puts `INSECURE_STATE` after
+    `CORRUPTED_STATE` and `INVALID_IDENTITY`, so to report the first applicable code an implementation must
+    read secret state before checking its permissions. Decision: follow the table order (read, check
+    identity, then permissions, then clock). Reconciliation of unresolved `pending` entries is not placed
+    in the table; it runs after `REQUEST_EXPIRED` and before `DUPLICATE_PAYMENT`.
+49. [L] **Mainnet refusal is unreachable for networks without an adapter (3.3 step 2, 4.4).** `NO_ADAPTER`
+    is checked before evaluation, so a mainnet network this signer has no adapter for is refused with
+    `NO_ADAPTER`, never `MAINNET_DISABLED`. Both refuse; only the code differs. Covered by the evaluation
+    vectors (with `isolated: false`) rather than end-to-end.
+50. [M] **Verification codes for local conditions (4.6).** 4.6 gives codes for the six checks only. A
+    receipt for a network the payee has no adapter for, a receipt without `tx` on a network where the payer
+    settles, and local state failures have none. Decision: `NO_ADAPTER`; `NOT_SETTLED` (detail
+    `NO_TRANSACTION`); and the 4.4 state codes. A `detail` member names the exact failed check.
+51. [L] **Pay result vocabulary (4.4)** is still undefined (item 8). Decision: `status`, `reasons`, plus
+    `intent` and `operatorRequest` (kind `approval`) for `approval-required`, and `operatorRequest` (kind
+    `funding`) for `funding-required`.
+52. [L] **Payer-settled payments on a network that cannot bind (4.2, 4.6 step 4).** For anonymous
+    payments the reference is `request`, so any key can sign a receipt for someone else's settlement (item 17
+    of draft 0.2). Draft 0.3 now says so explicitly. This CLI reports `bound: false` and does not present
+    `payer` as the payer's identity.
+
+### Isolation
+
+53. [M] **Test clocks versus I6 (3.6).** A command-line `--now` (used by the interoperability harness) is
+    a clock the caller sets, which I6 forbids for an isolated signer. Decision: kept for tests; it is one of
+    the reasons this signer reports `isolation: "unverified"` and refuses mainnet. Suggest the spec say
+    how conformance harnesses should supply time to an isolated signer.
+54. [L] **"At every start" for a command-line signer (3.6 Verification).** Each CLI invocation is a start.
+    Decision: every command performs the observable checks (state file modes, clock) and `status` reports
+    the result. The separate-identity check always fails here, because the signer runs as its caller.
+55. [L] **x402 field names (7).** Draft 0.3 moves the terms to `extensions.aezero.info.request`, while the
+    removed draft 0.2 body used `extensions.aezero.request`. This implementation has no HTTP binding and
+    accepts only plain `aezero/request` documents; it rejects either wrapper with `INVALID_REQUEST`.

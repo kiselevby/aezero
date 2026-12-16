@@ -3,13 +3,14 @@ import base64
 import hashlib
 import re
 
-from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from .canonical import canonical_bytes
 
 KEY_PREFIX = 'aez:ed25519:'
+ED25519_L = 2 ** 252 + 27742317777372353535851937790883648493  # group order
+ED25519_P = 2 ** 255 - 19
 _B64U = re.compile(r'^[A-Za-z0-9_-]*$')
 
 
@@ -68,11 +69,16 @@ class Seed:
     __str__ = __repr__
 
 
+def _canonical_point(raw):
+    """A point encoding is canonical when its y coordinate (low 255 bits) is below p."""
+    return int.from_bytes(raw, 'little') & ((1 << 255) - 1) < ED25519_P
+
+
 def public_from_key_id(kid):
     if not isinstance(kid, str) or not kid.startswith(KEY_PREFIX):
         return None
     raw = b64u_decode(kid[len(KEY_PREFIX):])
-    if raw is None or len(raw) != 32:
+    if raw is None or len(raw) != 32 or not _canonical_point(raw):
         return None
     return raw
 
@@ -106,9 +112,13 @@ def verify_doc(doc, expected_key):
         val = b64u_decode(sig.get('value'))
         if pub is None or val is None or len(val) != 64:
             return False
+        # SPEC 1.3: reject S >= L (malleable) and a non-canonical R explicitly,
+        # whatever the underlying library does
+        if int.from_bytes(val[32:], 'little') >= ED25519_L or not _canonical_point(val[:32]):
+            return False
         Ed25519PublicKey.from_public_bytes(pub).verify(val, signing_input(doc))
         return True
-    except (InvalidSignature, ValueError, Exception):
+    except Exception:  # InvalidSignature, ValueError, values outside the value space
         return False
 
 

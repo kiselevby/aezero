@@ -31,8 +31,13 @@ func need(_ k: String) -> String {
     return v
 }
 
-func readJSON(_ path: String) -> JSON {
+func readBytes(_ path: String) -> Data {
     guard let d = FileManager.default.contents(atPath: path) else { failUsage("IO_ERROR", "cannot read \(path)") }
+    return d
+}
+
+func readJSON(_ path: String) -> JSON {
+    let d = readBytes(path)
     do { return try JSON.parse(d) } catch { failUsage("INVALID_JSON", "\(error)") }
 }
 
@@ -63,7 +68,10 @@ case "init":
     run { try Home(homePath()).create(now: now) }
 
 case "wallet":
-    run { try Agent.createWallet(home: Home(homePath()), statePath: need("state")) }
+    run { try Agent.createWallet(home: Home(homePath()), statePath: need("state"), now: now) }
+
+case "status":
+    run { try Agent.status(home: Home(homePath()), now: now) }
 
 case "operator-keygen":
     run {
@@ -79,7 +87,23 @@ case "operator-keygen":
     }
 
 case "set-operator":
-    run { try Agent.setOperator(home: Home(homePath()), operatorKey: need("operator")) }
+    run { try Agent.setOperator(home: Home(homePath()), operatorKey: need("operator"), now: now) }
+
+case "mandate-request":
+    // Operator request of kind `mandate` (SPEC 3.4): a proposed mandate for the operator to sign.
+    run { try Agent.mandateRequest(home: Home(homePath()), draft: readJSON(need("fields")), now: now) }
+
+case "check":
+    // Parses a document strictly and checks its signature by the rules of its type (SPEC 9 item 1).
+    let bytes = readBytes(need("doc"))
+    let doc: JSON
+    do { doc = try Schema.parse(bytes, expectedType: opts["type"]) } catch let e as AEZError {
+        emit(.obj(["ok": .bool(false), "stage": .string("parse"), "message": .string(e.message)]), 2)
+    } catch { emit(.obj(["ok": .bool(false), "stage": .string("parse")]), 2) }
+    guard Schema.verifySignature(doc, operatorKey: opts["operator"]) else {
+        emit(.obj(["ok": .bool(false), "stage": .string("signature")]), 2)
+    }
+    emit(.obj(["ok": .bool(true), "type": doc["type"]!, "digest": .string(digest(doc))]))
 
 case "operator-policy":
     run {
@@ -117,11 +141,11 @@ case "request":
     }
 
 case "pay":
-    let r = Agent.pay(home: Home(homePath()), statePath: need("state"), input: readJSON(need("request")), now: now)
+    let r = Agent.pay(home: Home(homePath()), statePath: need("state"), input: readBytes(need("request")), now: now)
     emit(r, r["status"]?.stringValue == "paid" ? 0 : 2)
 
 case "verify":
-    let r = Agent.verify(home: Home(homePath()), statePath: need("state"), receipt: readJSON(need("receipt")), now: now)
+    let r = Agent.verify(home: Home(homePath()), statePath: need("state"), receipt: readBytes(need("receipt")), now: now)
     emit(r, r["ok"]?.boolValue == true ? 0 : 2)
 
 default:

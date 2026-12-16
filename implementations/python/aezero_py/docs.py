@@ -1,10 +1,13 @@
 """Field formats and structural validation for aezero/1 documents (schemas.json).
 
 Validators return None when valid or a short string describing the first problem.
-They check only spec-defined fields; unknown fields are ignored (SPEC 1.1).
+They check only spec-defined fields; unknown fields are ignored (SPEC 1.1). Patterns are
+full-string matches: a trailing newline never matches (SPEC 1.1).
 """
 import re
 
+from .canonical import check_value, parse_json
+from .errors import AezError
 from .timeutil import is_time
 
 RE_KEY = re.compile(r'^aez:ed25519:[A-Za-z0-9_-]{43}$')
@@ -70,18 +73,12 @@ def _obj(spec, required):
 
 _WALLET = _obj({'network': is_network, 'address': is_address, 'adapter': is_text},
                {'network', 'address', 'adapter'})
-_ACCEPT = _obj({'network': is_network, 'asset': is_asset, 'payTo': is_address},
-               {'network', 'asset', 'payTo'})
 _LIMIT = _obj({'network': is_network, 'asset': is_asset, 'maxPerPayment': is_amount,
                'maxPerPeriod': is_amount, 'periodSeconds': lambda v: is_int(v) and v >= 1,
                'approvalAbove': is_amount},
               {'network', 'asset', 'maxPerPayment', 'maxPerPeriod', 'periodSeconds'})
-_ARTIFACT = _obj({'digest': is_digest, 'kind': is_text, 'note': is_text}, {'digest', 'kind'})
 
 SPECS = {
-    'descriptor': ({'protocol': lambda v: v == 'aezero/1', 'accepts': _array(_ACCEPT),
-                    'identity': is_key, 'specDigest': is_digest, 'sig': is_sig},
-                   {'protocol', 'accepts'}),
     'identity': ({'id': is_key, 'seq': lambda v: is_int(v) and v >= 0, 'created': is_time,
                   'operator': lambda v: v is None or is_key(v), 'wallets': _array(_WALLET),
                   'sig': is_sig},
@@ -101,27 +98,55 @@ SPECS = {
                  'payTo': is_address, 'expires': is_time, 'memo': is_text, 'payee': is_key,
                  'sig': is_sig},
                 {'id', 'network', 'asset', 'amount', 'payTo', 'expires'}),
+    # SPEC 4.3: one receipt for both settlement modes; tx, from, nonce are optional
     'receipt': ({'request': is_digest, 'payer': is_key,
-                 'settlement': _obj({'network': is_network, 'tx': is_address}, {'network', 'tx'}),
+                 'settlement': _obj({'network': is_network, 'tx': is_address, 'from': is_address,
+                                     'nonce': is_address}, {'network'}),
                  'created': is_time, 'sig': is_sig},
                 {'request', 'payer', 'settlement', 'created', 'sig'}),
-    'trust': ({'artifacts': _array(_ARTIFACT)}, {'artifacts'}),
-    'funding-request': ({'agent': is_key, 'network': is_network, 'asset': is_asset,
-                         'address': is_address, 'amount': is_amount, 'reason': is_text,
-                         'created': is_time, 'sig': is_sig},
-                        {'agent', 'network', 'asset', 'address', 'amount', 'reason', 'created', 'sig'}),
 }
-SPECS['approval-request'] = ({'intent': lambda v: validate('intent', v) is None,
-                              'reasons': lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v)},
-                             {'intent', 'reasons'})
+
+# SPEC 3.4: aezero/operator-request; the fields every kind requires, then the extra ones per kind
+OPERATOR_REQUEST_KINDS = {
+    'approval': {'intent', 'reasons'},
+    'funding': {'network', 'asset', 'address', 'amount', 'reason'},
+    'mandate': {'draft', 'wallets'},
+}
+SPECS['operator-request'] = (
+    {'kind': lambda v: v in OPERATOR_REQUEST_KINDS, 'agent': is_key, 'created': is_time, 'sig': is_sig,
+     'intent': lambda v: validate('intent', v) is None, 'reasons': _array(is_text, 16),
+     'network': is_network, 'asset': is_asset, 'address': is_address, 'amount': is_amount,
+     'reason': is_text, 'draft': lambda v: isinstance(v, dict), 'wallets': _array(_WALLET)},
+    {'kind', 'agent', 'created', 'sig'})
 
 
 def validate(kind, doc):
     err = _header(doc, kind)
     if err:
         return err
+    try:
+        check_value(doc)
+    except ValueError as e:
+        return str(e)
     spec, required = SPECS[kind]
-    return _fields(doc, spec, required)
+    err = _fields(doc, spec, required)
+    if err is None and kind == 'operator-request':
+        err = _fields(doc, spec, OPERATOR_REQUEST_KINDS[doc['kind']])
+    return err
+
+
+def parse_document(kind, data):
+    """Parse untrusted input (JSON text, bytes, or an already decoded value) as an aezero/<kind>
+    document. Raises AezError('INVALID_DOCUMENT') on anything section 1 or the schema rejects."""
+    if isinstance(data, (str, bytes, bytearray)):
+        try:
+            data = parse_json(data)
+        except (ValueError, UnicodeDecodeError):
+            raise AezError('INVALID_DOCUMENT', 'not strict JSON')
+    problem = validate(kind, data)
+    if problem is not None:
+        raise AezError('INVALID_DOCUMENT', problem)
+    return data
 
 
 def spec_fields(kind):

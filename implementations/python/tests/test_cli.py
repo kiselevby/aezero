@@ -51,12 +51,15 @@ class CliTests(unittest.TestCase):
             json.dump(obj, f)
         return p
 
+    def fields(self, maxPerPeriod='5000', payees=('*',), issued='2026-01-01T00:00:00Z'):
+        return {'agent': self.agent, 'issued': issued, 'expires': '2026-02-01T00:00:00Z',
+                'mainnet': False, 'networks': ['aezsim:testnet'],
+                'limits': [{'network': 'aezsim:testnet', 'asset': 'native', 'maxPerPayment': '1000',
+                            'maxPerPeriod': maxPerPeriod, 'periodSeconds': 86400, 'approvalAbove': '500'}],
+                'payees': list(payees)}
+
     def install(self, maxPerPeriod='5000', payees=('*',)):
-        fields = {'agent': self.agent, 'issued': '2026-01-01T00:00:00Z', 'expires': '2026-02-01T00:00:00Z',
-                  'mainnet': False, 'networks': ['aezsim:testnet'],
-                  'limits': [{'network': 'aezsim:testnet', 'asset': 'native', 'maxPerPayment': '1000',
-                              'maxPerPeriod': maxPerPeriod, 'periodSeconds': 86400, 'approvalAbove': '500'}],
-                  'payees': list(payees)}
+        fields = self.fields(maxPerPeriod, payees)
         pol = self.cli('operator-policy', '--key', self.opkey, '--fields', self.write('f.json', fields), *NOW)
         self.assertEqual(pol['sig']['key'], self.op)
         self.assertEqual(self.cli('install-policy', '--home', self.a, '--policy', self.write('p.json', pol), *NOW),
@@ -66,10 +69,11 @@ class CliTests(unittest.TestCase):
         self.install(payees=('nobody',))
         self.cli('mint', '--state', self.state, '--address', self.wa['address'], '--amount', '1000', *NOW)
         req = self.cli('request', '--home', self.b, '--amount', '250', '--ttl', '600', '--memo', 'GET /r', *NOW)
-        body = self.write('body.json', {'extensions': {'aezero': {'protocol': 'aezero/1', 'request': req}}})
+        body = self.write('body.json', req)
         r = self.cli('pay', '--home', self.a, '--state', self.state, '--request', body, *NOW)
         self.assertEqual(r['status'], 'approval-required')
-        appr = self.cli('operator-approve', '--key', self.opkey, '--intent', self.write('i.json', r['intent']),
+        self.assertEqual(r['operatorRequest']['kind'], 'approval')
+        appr = self.cli('operator-approve', '--key', self.opkey, '--intent', self.write('i.json', r['operatorRequest']),
                         '--expires', '2026-01-10T00:10:00Z', *NOW)
         r = self.cli('pay', '--home', self.a, '--state', self.state, '--request', body,
                      '--intent', self.write('i.json', r['intent']), '--approval', self.write('ap.json', appr), *NOW)
@@ -78,7 +82,7 @@ class CliTests(unittest.TestCase):
         self.assertEqual(self.cli('verify', '--home', self.b, '--state', self.state, '--receipt', rc, *NOW),
                          {'ok': True})
         self.assertEqual(self.cli('verify', '--home', self.b, '--state', self.state, '--receipt', rc, *NOW),
-                         {'ok': False, 'code': 'ALREADY_ACCEPTED'})
+                         {'ok': False, 'code': 'REPLAY'})
         self.assertEqual(self.cli('reconcile', '--home', self.a, '--state', self.state, *NOW), [])
         # secrets never printed
         for root, _, files in os.walk(self.d):
@@ -92,7 +96,18 @@ class CliTests(unittest.TestCase):
         req = self.cli('request', '--home', self.b, '--amount', '250', *NOW)
         r = self.cli('pay', '--home', self.a, '--state', self.state, '--request', self.write('r.json', req), *NOW)
         self.assertEqual(r['status'], 'insufficient-funds')
-        self.assertEqual(r['fundingRequest']['amount'], '250')
+        self.assertEqual((r['operatorRequest']['kind'], r['operatorRequest']['amount']), ('funding', '250'))
+        st = self.cli('status', '--home', self.a, '--state', self.state, *NOW)
+        self.assertEqual(st['isolation'], 'unverified')
+        mr = self.cli('mandate-request', '--home', self.a, '--fields', self.write('d.json', {'mainnet': False}), *NOW)
+        self.assertEqual((mr['kind'], mr['draft']['agent']), ('mandate', self.agent))
+        old = self.write('old.json', self.cli('operator-policy', '--key', self.opkey, '--fields', self.write(
+            'of.json', self.fields(issued='2025-12-31T00:00:00Z')), *NOW))
+        self.assertEqual(self.cli('install-policy', '--home', self.a, '--policy', old, *NOW, ok=False),
+                         {'error': 'STALE_MANDATE'})
+        # b's ledger has an `issued` entry at NOW
+        out = self.cli('request', '--home', self.b, '--amount', '1', '--now', '2026-01-09T00:00:00Z', ok=False)
+        self.assertEqual(out, {'error': 'CLOCK_ROLLBACK'})
         out = self.cli('show', '--home', os.path.join(self.d, 'nope'), *NOW, ok=False)
         self.assertEqual(out, {'error': 'NOT_INITIALIZED'})
         out = self.cli('pay', '--home', self.a, *NOW, ok=False)

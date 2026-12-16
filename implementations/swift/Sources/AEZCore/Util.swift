@@ -46,7 +46,8 @@ public enum Amount {
     }
 }
 
-/// RFC 3339 UTC timestamps ending in Z (SPEC 1.5), as (seconds, nanoseconds) since the epoch.
+/// RFC 3339 UTC timestamps with second precision, `YYYY-MM-DDTHH:MM:SSZ` (SPEC 1.5), as seconds since the epoch.
+/// `nanos` is always 0 for parsed values; it is kept only for ordering.
 public struct Timestamp: Comparable {
     public let seconds: Int64
     public let nanos: Int64
@@ -63,19 +64,13 @@ public struct Timestamp: Comparable {
             guard r.upperBound <= b.count, b[r].allSatisfy({ $0 >= 48 && $0 <= 57 }) else { return nil }
             return Int64(String(decoding: b[r], as: UTF8.self))
         }
-        guard b.count >= 20, b[4] == 45, b[7] == 45, b[10] == 84, b[13] == 58, b[16] == 58, b.last == 90,
+        // Exactly YYYY-MM-DDTHH:MM:SSZ; fractional seconds and offsets are rejected (SPEC 1.5).
+        guard b.count == 20, b[19] == 90, b[4] == 45, b[7] == 45, b[10] == 84, b[13] == 58, b[16] == 58, b.last == 90,
               let y = num(0..<4), let mo = num(5..<7), let d = num(8..<10),
               let h = num(11..<13), let mi = num(14..<16), let se = num(17..<19) else { return nil }
-        var nanos: Int64 = 0
-        if b.count > 20 {
-            guard b[19] == 46 else { return nil }
-            let frac = 20..<(b.count - 1)
-            guard frac.count >= 1, frac.count <= 9, let f = num(frac) else { return nil }
-            nanos = f * Int64(pow(10.0, Double(9 - frac.count)))
-        } else if b[19] != 90 { return nil }
         guard (1...12).contains(mo), d >= 1, d <= daysIn(y, mo), h < 24, mi < 60, se < 60 else { return nil }
         let days = daysFromCivil(y, mo, d)
-        return Timestamp(seconds: days * 86400 + h * 3600 + mi * 60 + se, nanos: nanos)
+        return Timestamp(seconds: days * 86400 + h * 3600 + mi * 60 + se)
     }
 
     public static func now() -> Timestamp {

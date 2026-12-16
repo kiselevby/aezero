@@ -1,4 +1,5 @@
-"""`aezsim:testnet` adapter (SPEC Appendix A). File-based, deterministic, offline.
+"""`aezsim:testnet` adapter (SPEC Appendix B). File-based, deterministic, offline.
+No fees and no payer binding: its payments are anonymous (SPEC 4.2).
 
 State file: {"balances": {"<address>|<asset>": "<amount>"},
              "txs": {"<tx>": {"from","to","asset","amount","reference"}}}
@@ -7,7 +8,7 @@ import hashlib
 import json
 import os
 
-from ..canonical import canonical, parse_json
+from ..canonical import parse_json
 from ..crypto import digest, sign_doc
 from ..docs import is_address, is_amount, is_asset, is_digest
 from ..wallet import NOT_TRANSFERRED, SETTLED, UNKNOWN, Adapter, AdapterError, TransferResult
@@ -126,12 +127,12 @@ class AezsimAdapter(Adapter):
             return None
         return {k: rec.get(k) for k in ('from', 'to', 'asset', 'amount', 'reference')}
 
-    def lookup(self, network, reference, sender=None):
-        """A missing entry is final (Appendix A)."""
+    def lookup(self, network, reference, sender):
+        """A missing entry is final (Appendix B)."""
         if network != NETWORK:
             return None, False
         for tx, rec in self.state.load()['txs'].items():
             if isinstance(rec, dict) and rec.get('reference') == reference \
-                    and (sender is None or rec.get('from') == sender):
+                    and rec.get('from') == sender:
                 return tx, True
         return None, True

@@ -1,6 +1,5 @@
-"""Append-only ledger (SPEC 7). Reading fails closed on any damage."""
+"""Append-only ledger (SPEC 3.5). Reading fails closed on any damage."""
 import datetime as _dt
-import json
 import os
 
 from . import docs
@@ -47,11 +46,8 @@ class Ledger:
             if not isinstance(e, dict) or not isinstance(e.get('kind'), str) \
                     or parse_time_or_none(e.get('at')) is None:
                 raise AezError('CORRUPTED_STATE')
-            if e['kind'] in ('payment', 'pending'):
-                it = e.get('intent')
-                if not isinstance(it, dict) or not docs.is_network(it.get('network')) \
-                        or not docs.is_asset(it.get('asset')) or not docs.is_amount(it.get('amount')):
-                    raise AezError('CORRUPTED_STATE')
+            if not entry_is_well_formed(e):
+                raise AezError('CORRUPTED_STATE')
             entries.append(e)
         return entries
 
@@ -68,7 +64,37 @@ class Ledger:
         return e
 
 
+def _is_value(v):
+    return isinstance(v, dict) and docs.is_network(v.get('network')) \
+        and docs.is_asset(v.get('asset')) and docs.is_amount(v.get('amount'))
+
+
+def _is_fee(f):
+    """A `fee` field: null (no fee) or {asset, amount}, optionally with network."""
+    return f is None or (isinstance(f, dict) and docs.is_asset(f.get('asset'))
+                         and docs.is_amount(f.get('amount'))
+                         and ('network' not in f or docs.is_network(f['network'])))
+
+
+def entry_is_well_formed(e):
+    """The fields that spending depends on must be readable; otherwise the ledger is corrupt."""
+    kind = e['kind']
+    if kind in ('payment', 'pending') and not _is_value(e.get('intent')):
+        return False
+    if kind == 'fee' and not _is_value(e):
+        return False
+    if kind in ('payment', 'received') and not _is_fee(e.get('fee')):
+        return False
+    return True
+
+
 # ---- queries over a list of entries ----
+
+def latest_at(entries):
+    """The latest `at` in the ledger, or None (SPEC 3.6 I6)."""
+    times = [parse_time_or_none(e.get('at')) for e in entries]
+    times = [t for t in times if t is not None]
+    return max(times) if times else None
 
 def resolved_intent_ids(entries):
     return {_intent_id(e) for e in entries if e.get('kind') in ('payment', 'aborted')} - {None}
@@ -85,19 +111,40 @@ def unresolved_pending(entries):
     return out
 
 
+def _spending(entries):
+    """Yield (at, network, asset, amount) for everything that left the wallets (SPEC 3.5):
+    `payment` and unresolved `pending` amounts, `fee` entries, and fees recorded on
+    `payment` and `received` entries."""
+    issued = issued_requests(entries)
+    pending = unresolved_pending(entries)
+    for e in entries:
+        kind = e.get('kind')
+        if kind == 'payment' or (kind == 'pending' and any(e is p for p in pending)):
+            it = e['intent']
+            yield e.get('at'), it.get('network'), it.get('asset'), it.get('amount')
+        elif kind == 'fee':
+            yield e.get('at'), e.get('network'), e.get('asset'), e.get('amount')
+        if kind in ('payment', 'received') and isinstance(e.get('fee'), dict):
+            fee = e['fee']
+            network = fee.get('network')
+            if network is None and kind == 'payment':
+                network = e['intent'].get('network')
+            if network is None and kind == 'received':
+                network = (issued.get(e.get('request')) or {}).get('network')
+            yield e.get('at'), network, fee.get('asset'), fee.get('amount')
+
+
 def period_spent(entries, network, asset, now, period_seconds):
-    """Sum of `payment` and unresolved `pending` amounts for network/asset whose `at`
-    lies after now - periodSeconds (SPEC 5.3 step 6, SPEC 7)."""
+    """Spending for network/asset whose `at` > now - periodSeconds (SPEC 3.3 step 6).
+    Entries dated in the future count too."""
     start = now - _dt.timedelta(seconds=period_seconds)
-    counted = [e for e in entries if e.get('kind') == 'payment'] + unresolved_pending(entries)
     total = 0
-    for e in counted:
-        it = e['intent']
-        if it.get('network') != network or it.get('asset') != asset:
+    for at, net, ast, amount in _spending(entries):
+        if net != network or ast != asset:
             continue
-        at = parse_time_or_none(e.get('at'))
-        if at is None or at > start:
-            total += int(it['amount'])
+        t = parse_time_or_none(at)
+        if t is None or t > start:
+            total += int(amount)
     return total
 
 
@@ -128,5 +175,6 @@ def issued_requests(entries):
 
 
 def received(entries, request_digest, tx):
+    """SPEC 4.6 step 5: neither this request nor this transaction was accepted before."""
     return any(e.get('kind') == 'received' and (e.get('request') == request_digest or e.get('tx') == tx)
                for e in entries)

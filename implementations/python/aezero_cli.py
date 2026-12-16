@@ -2,7 +2,9 @@
 """Command-line interface for aezero_py. Prints exactly one JSON value to stdout.
 
 Success: exit 0. Error: {"error": "<CODE>"} and exit 1. Never prints secret material.
-Network is always aezsim:testnet, asset native.
+Network is always aezsim:testnet, asset native. Payment terms are plain aezero/request
+documents (SPEC 4.1, 5). The signer is local and unisolated: `status` reports
+isolation "unverified", and mainnet networks are always refused (SPEC 3.6).
 """
 import argparse
 import json
@@ -15,11 +17,11 @@ from aezero_py import authority, docs  # noqa: E402
 from aezero_py.adapters.aezsim import NETWORK, AezsimAdapter  # noqa: E402
 from aezero_py.canonical import parse_json  # noqa: E402
 from aezero_py.crypto import Seed  # noqa: E402
-from aezero_py.discovery import extract_request  # noqa: E402
 from aezero_py.errors import AezError  # noqa: E402
 from aezero_py.exchange import Signer  # noqa: E402
 from aezero_py.identity import Home, default_home  # noqa: E402
-from aezero_py.timeutil import format_time, parse_time_or_none, utcnow  # noqa: E402
+from aezero_py.timeutil import parse_time_or_none, utcnow  # noqa: E402
+from aezero_py.untrusted import extract_request  # noqa: E402
 from aezero_py.wallet import AdapterError  # noqa: E402
 
 ASSET = 'native'
@@ -113,12 +115,12 @@ def cmd_operator_policy(args, now):
 
 
 def _intent_from(obj):
-    # accept an intent, an approval-request, or a `pay` result carrying one
+    # accept an intent, an operator request of kind approval, or a `pay` result carrying one
     if isinstance(obj, dict) and obj.get('type') == 'aezero/intent':
         return obj
-    if isinstance(obj, dict) and isinstance(obj.get('approvalRequest'), dict):
-        obj = obj['approvalRequest']
-    if isinstance(obj, dict) and obj.get('type') == 'aezero/approval-request':
+    if isinstance(obj, dict) and isinstance(obj.get('operatorRequest'), dict):
+        obj = obj['operatorRequest']
+    if isinstance(obj, dict) and obj.get('type') == 'aezero/operator-request' and obj.get('kind') == 'approval':
         return obj.get('intent')
     if isinstance(obj, dict) and isinstance(obj.get('intent'), dict):
         return obj['intent']
@@ -133,10 +135,7 @@ def cmd_operator_approve(args, now):
 
 
 def cmd_install_policy(args, now):
-    pol = read_json(args.policy)
-    home = home_of(args)
-    home.load_identity()
-    home.install_policy(pol)
+    home_of(args).install_policy(read_json(args.policy), now)
     return {'ok': True}
 
 
@@ -184,6 +183,14 @@ def cmd_reconcile(args, now):
     return signer(args, args.state).reconcile(now)
 
 
+def cmd_status(args, now):
+    return signer(args, args.state).status()
+
+
+def cmd_mandate_request(args, now):
+    return signer(args).mandate_request(read_json(args.fields), now)
+
+
 def build_parser():
     p = _Parser(prog='aezero_cli.py')
     common = _Parser(add_help=False)
@@ -216,6 +223,8 @@ def build_parser():
         ('--approval', {'default': None}))
     add('verify', cmd_verify, home_opt, '--state', '--receipt')
     add('reconcile', cmd_reconcile, home_opt, '--state')
+    add('status', cmd_status, home_opt, ('--state', {'default': None}))
+    add('mandate-request', cmd_mandate_request, home_opt, '--fields')
     return p
 
 

@@ -6,6 +6,9 @@ public indirect enum JSON: Equatable {
     case null
     case bool(Bool)
     case int(Int64)
+    /// A number outside the aezero/1 value space, kept as its source lexeme. Only produced by
+    /// `parseLenient`, which exists to load test-vector files; strict parsing never yields it.
+    case number(String)
     case string(String)
     case array([JSON])
     case object([(String, JSON)])
@@ -15,6 +18,7 @@ public indirect enum JSON: Equatable {
         case (.null, .null): return true
         case let (.bool(x), .bool(y)): return x == y
         case let (.int(x), .int(y)): return x == y
+        case let (.number(x), .number(y)): return x == y
         case let (.string(x), .string(y)): return x == y
         case let (.array(x), .array(y)): return x == y
         case let (.object(x), .object(y)):
@@ -71,6 +75,7 @@ public indirect enum JSON: Equatable {
         case .null: out += "null"
         case let .bool(b): out += b ? "true" : "false"
         case let .int(i): out += String(i)
+        case let .number(n): out += n
         case let .string(s): JSON.writeString(s, into: &out)
         case let .array(a):
             out += "["
@@ -115,7 +120,15 @@ public indirect enum JSON: Equatable {
     // MARK: parsing
 
     public static func parse(_ data: Data) throws -> JSON {
+        try parse(data, lenient: false)
+    }
+
+    /// Accepts any JSON number (kept as `.number`). For loading test-vector files only.
+    public static func parseLenient(_ data: Data) throws -> JSON { try parse(data, lenient: true) }
+
+    static func parse(_ data: Data, lenient: Bool) throws -> JSON {
         var p = Parser(bytes: [UInt8](data))
+        p.lenient = lenient
         p.skipWS()
         let v = try p.value(depth: 0)
         p.skipWS()
@@ -146,6 +159,7 @@ public enum JSONError: Error, CustomStringConvertible {
 struct Parser {
     let bytes: [UInt8]
     var i = 0
+    var lenient = false
     static let maxSafe: Int64 = 9_007_199_254_740_991
 
     init(bytes: [UInt8]) { self.bytes = bytes }
@@ -202,6 +216,15 @@ struct Parser {
                 throw JSONError.syntax("bad object")
             }
         default:
+            if lenient {
+                let start = i
+                if let v = try? integer() { return .int(v) }
+                i = start
+                let numChars = Set("+-0123456789.eE".utf8)
+                while i < bytes.count, numChars.contains(bytes[i]) { i += 1 }
+                guard i > start else { throw JSONError.syntax("bad value") }
+                return .number(String(decoding: bytes[start..<i], as: UTF8.self))
+            }
             return .int(try integer())
         }
     }

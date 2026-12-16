@@ -1,4 +1,4 @@
-"""Exclusive per-home lock (SPEC 6.2 atomicity, 6.4 atomicity).
+"""Exclusive per-home lock (SPEC 3.6 I5, 4.4 and 4.6 atomicity).
 
 Uses fcntl.flock on <home>/.lock: the kernel releases it when the holding process
 dies, so a stale lock from a dead process is always recovered. A live lock that is

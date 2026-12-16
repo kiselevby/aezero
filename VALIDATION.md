@@ -153,7 +153,7 @@ A reviewer that did not write the code reviewed it adversarially and reproduced 
 |---|---|---|---|
 | 1 | Medium | Stellar: a malformed payee address left the payment "unresolved" forever. That locked the whole period budget although nothing was sent | Fixed: every error before submission means "not sent"; amount and fee are range-checked |
 | 2 | Medium | Stellar: after an ambiguous submission, a node catching up between two reads could make an applied transaction look absent. The same request could then be paid twice | Fixed: the payment counts as not sent only if, on two consecutive polls, a ledger closed after the time bound and the account's sequence number shows the transaction was never used |
-| 3 | Medium (protocol) | Receipts are bearer claims: anyone who sees a settlement on the network can present a receipt for it first | **Open by design.** Documented in SPEC §6.4 and T26: payees deliver only over the channel that received the request. **0.2.0-beta (unreleased):** closed for payer-binding adapters (SPEC §4.3, Base Sepolia USDC); still open for the others |
+| 3 | Medium (protocol) | Receipts are bearer claims: anyone who sees a settlement on the network can present a receipt for it first | **Open by design.** Documented in SPEC §6.4 and T26: payees deliver only over the channel that received the request. **0.2.0-beta:** closed for payer-binding adapters (SPEC §4.3, Base Sepolia USDC); still open for the others |
 | 4 | Low | An unreadable lock file made every operation spin at full CPU instead of timing out | Fixed |
 | 5 | Low | Moving the system clock back freed spent budget; undatable ledger entries were skipped | Fixed: future-dated entries count; undatable entries fail closed |
 | 6 | Low | A junk approval passed on an allowed payment left a stuck pending entry | Fixed: approvals are consulted only when required |
@@ -180,18 +180,19 @@ Accepted under T14, where the network node is trusted:
 - A node can report an unbounded fee. Fees above 0.1 XLM are now refused.
 - The ambiguity loop can hold the signer lock for several minutes.
 
-## 0.2.0-beta (in development, unreleased): Base Sepolia and x402
+## 0.2.0-beta: Base Sepolia, x402 and MCP (pre-release 0.2.0-beta.0)
 
 **Not audited. Test networks only.** Everything below is internal to the project.
 
 | Check | Result |
 |---|---|
-| Offline tests (`cd ref && npm test`) | 114 passing, including a simulated EIP-3009 chain (`test/fake-evm.js`): T26, replay, double settlement, front-running, dropped and ambiguous transactions, fee cap, wrong chain, mainnet refusal |
+| Offline tests (`cd ref && npm test`) | 116 passing, including the whole cycle through the MCP tools on a simulated chain (`test/mcp-base.test.js`), and including a simulated EIP-3009 chain (`test/fake-evm.js`): T26, replay, double settlement, front-running, dropped and ambiguous transactions, fee cap, wrong chain, mainnet refusal |
 | `ref/net/evm.js` against viem (random inputs) | 352/352 agree: addresses, EIP-712 digests, signatures, recovery, signed EIP-1559 transactions |
 | `spec/vectors-evm.json` checked with viem | 7/7 |
 | Offline interoperability with the official x402 SDK 2.34.0 (`interop/x402/`) | 5/5: official client → AEZERO payee; AEZERO client → official `@x402/express` server with the SDK facilitator; replay rejected; operator policy applied. Recorded in `evidence/interop/` |
-| Live run on Base Sepolia | **Not done yet** (needs test ETH and test USDC) |
-| Live interoperability with independent x402 services | **Not done yet** |
+| Live run on Base Sepolia (2026-12-16) | 15/15 checks: earn over x402, buy, voluntary contribution, T26 before the payer, replay, double settlement, limits, mainnet refusal. `evidence/base-sepolia/` |
+| Live interoperability with the official x402 SDK (2026-12-16) | Official client → AEZERO payee: passed. AEZERO client → official `@x402/express` server with its own SDK facilitator: passed. Through the public x402.org facilitator: failed for the official client too (its fee account was empty). Other x402 implementations: not tested. `evidence/interop/` |
+| Live cycle through the MCP server on Base Sepolia (2026-12-16) | 14/14 checks, one stdio server process per party: x402 offer, payment and settlement bound to the customer, wrong request refused, replay refused, settlement confirmed by the payer, purchase verified by the provider, voluntary contribution (once per income), limit denial, mainnet refusal. `evidence/base-sepolia/mcp-run-2.json` (an earlier run, `mcp-run-1.json`, skipped the contribution because the operator's contribution cap in the test setup was too low; the limit worked as intended) |
 
 Internal adversarial review of the new code (one reviewer, same project):
 

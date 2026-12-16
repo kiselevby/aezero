@@ -3,6 +3,8 @@
 //   L1: the official @x402/fetch client pays an AEZERO payee (the agent), which settles itself.
 //   L2: an AEZERO agent (the customer) pays a server built with @x402/express that uses the
 //       public x402.org facilitator (that server's own choice).
+//   L3: the same, but the server runs the official SDK facilitator itself on Base Sepolia
+//       (its operator pays the network fee; funded here with a little test ETH).
 // Usage: node live.mjs [evidence.json]
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -12,9 +14,11 @@ import assert from 'node:assert/strict';
 import { wrapFetchWithPaymentFromConfig, decodePaymentResponseHeader } from '@x402/fetch';
 import { ExactEvmScheme as ExactEvmClient } from '@x402/evm/exact/client';
 import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts';
-import { Home, Signer, loadIdentity } from '../../ref/src/index.js';
+import { Home, Signer, loadIdentity, randomId } from '../../ref/src/index.js';
 import { createBaseUsdc, BASE_SEPOLIA, usdcAsset } from '../../ref/net/base-usdc.js';
 import { fetchPaid } from '../../ref/net/x402.js';
+import * as evm from '../../ref/net/evm.js';
+import { httpSync } from '../../ref/net/http-sync.js';
 
 const DIR = process.env.AEZERO_EXPERIMENT_DIR ?? path.join(os.homedir(), '.aezero-experiments', 'base-sepolia');
 const FACILITATOR = process.env.FACILITATOR_URL ?? 'https://x402.org/facilitator';
@@ -43,7 +47,7 @@ try {
   // A throwaway account for the official client, funded with 0.03 test USDC by the customer.
   const account = privateKeyToAccount(generatePrivateKey());
   const fund = customer.pay({
-    type: 'aezero/request', v: 1, id: `interop-${Date.now()}`, network: BASE_SEPOLIA, asset: usdcAsset(BASE_SEPOLIA),
+    type: 'aezero/request', v: 1, id: randomId(), network: BASE_SEPOLIA, asset: usdcAsset(BASE_SEPOLIA),
     amount: '30000', payTo: account.address, expires: new Date(Date.now() + 600000).toISOString().replace(/\.\d+Z$/, 'Z'),
   });
   evidence.funding = { status: fund.status, reasons: fund.reasons, tx: fund.receipt?.settlement.tx, account: account.address };
@@ -70,13 +74,34 @@ try {
     assert.equal(r.status, 'paid', JSON.stringify(r));
     return { status: r.http.status, settlement: r.response, payToUsdcBefore: before, payToUsdcAfter: usdcOf(payTo), receipt: r.receipt?.settlement };
   });
+  await record('L3: AEZERO client -> @x402/express server running the official SDK facilitator itself, live', async () => {
+    const rpc = process.env.AEZERO_BASE_RPC ?? 'https://sepolia.base.org';
+    const facilitatorKey = generatePrivateKey();
+    const facilitator = privateKeyToAccount(facilitatorKey).address;
+    // The customer sends 0.0002 test ETH to the server operator's facilitator key for fees.
+    const call = (method, params) => httpSync(rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }).body.result;
+    const key = evm.fromHex(customerHome.readSecret('wallets/eip155-84532.key').trim(), 32);
+    const from = evm.addressOf(key);
+    const block = call('eth_getBlockByNumber', ['latest', false]);
+    const tip = BigInt(call('eth_maxPriorityFeePerGas', []));
+    const { raw, hash } = evm.signTransaction({ chainId: 84532, nonce: BigInt(call('eth_getTransactionCount', [from, 'pending'])), maxPriorityFeePerGas: tip, maxFeePerGas: BigInt(block.baseFeePerGas) * 2n + tip, gas: 21000n, to: facilitator, value: 200_000_000_000_000n, data: '0x' }, key);
+    call('eth_sendRawTransaction', [raw]);
+    for (let i = 0; i < 30 && !call('eth_getTransactionReceipt', [hash]); i++) await new Promise((r) => setTimeout(r, 2000));
+    const payTo = walletOf('provider');
+    const sdk = await start('x402-server.mjs', { FACILITATOR_KEY: facilitatorKey, PAY_TO: payTo, CHAIN_URL: rpc });
+    const before = usdcOf(payTo);
+    const r = fetchPaid({ signer: customer, url: `${sdk.url}/weather` });
+    assert.equal(r.http.status, 200, JSON.stringify({ status: r.status, response: r.response }));
+    assert.equal(r.status, 'paid', JSON.stringify(r));
+    return { status: r.http.status, gasFundingTx: hash, settlement: r.response, payToUsdcBefore: before, payToUsdcAfter: usdcOf(payTo), receipt: r.receipt?.settlement };
+  });
 } catch (err) {
   evidence.error = String(err?.message ?? err);
 } finally {
   for (const p of procs) p.kill();
 }
 evidence.finishedAt = new Date().toISOString();
-evidence.ok = !evidence.error && evidence.results.length === 2 && evidence.results.every((r) => r.ok);
+evidence.ok = !evidence.error && evidence.results.length === 3 && evidence.results.every((r) => r.ok);
 const text = JSON.stringify(evidence, null, 2);
 if (process.argv[2]) fs.writeFileSync(process.argv[2], `${text}\n`);
 console.log(text);

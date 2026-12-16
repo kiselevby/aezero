@@ -1,0 +1,129 @@
+{
+  "type": "aezero-experiment/mcp-base-sepolia",
+  "network": "eip155:84532",
+  "startedAt": "2026-12-16T00:55:15.309Z",
+  "transport": "MCP stdio, one server process per party",
+  "steps": [
+    {
+      "step": "initialize",
+      "server": {
+        "name": "aezero",
+        "title": "AEZERO (local)",
+        "version": "0.2.0-beta.0"
+      },
+      "protocolVersion": "2025-06-18"
+    },
+    {
+      "step": "x402-settled",
+      "tx": "0xafb5435082cd8bc63fcaf0fa286ad0da1e1d49fb9a34073ac017d14269410dff",
+      "payer": "aez:ed25519:kOut3thrUqsSp52FBbvQp7nwEAo0oxOuibZZMiZ7k1s",
+      "fee": {
+        "asset": "native",
+        "amount": "514415942964"
+      }
+    },
+    {
+      "step": "agent-paid-provider",
+      "tx": "0xaa76bd2cb3545af181a659a6205ba4f2d18d8e0b9e227d5f0fc27540e2781b62"
+    },
+    {
+      "step": "contributed"
+    },
+    {
+      "step": "agent-balance",
+      "usdc": "1520000"
+    }
+  ],
+  "checks": [
+    {
+      "name": "agent issues an x402 PAYMENT-REQUIRED through MCP",
+      "ok": true
+    },
+    {
+      "name": "customer authorizes within its policy through MCP",
+      "ok": true,
+      "detail": {
+        "status": "authorized"
+      }
+    },
+    {
+      "name": "agent refuses the payment for a request it does not expect",
+      "ok": true,
+      "detail": {
+        "code": "UNEXPECTED_REQUEST"
+      }
+    },
+    {
+      "name": "agent settles on Base Sepolia, payment bound to the customer",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "the same payment cannot be accepted twice",
+      "ok": true,
+      "detail": {
+        "code": "REPLAY"
+      }
+    },
+    {
+      "name": "customer confirms the settlement on chain and records a receipt",
+      "ok": true,
+      "detail": {
+        "status": "paid"
+      }
+    },
+    {
+      "name": "agent prepares the payment (no money moves): allow",
+      "ok": true
+    },
+    {
+      "name": "agent pays the provider within policy",
+      "ok": true,
+      "detail": {
+        "status": "paid"
+      }
+    },
+    {
+      "name": "provider verifies the payment, bound to the agent",
+      "ok": true,
+      "detail": {}
+    },
+    {
+      "name": "agent contributes 5% of the income to the test project",
+      "ok": false,
+      "detail": {
+        "status": "skipped",
+        "reason": "OVER_CONTRIBUTION_LIMIT"
+      }
+    },
+    {
+      "name": "the same income is not contributed twice",
+      "ok": true,
+      "detail": {
+        "reason": "OVER_CONTRIBUTION_LIMIT"
+      }
+    },
+    {
+      "name": "a payment over the operator limit is denied, nothing sent",
+      "ok": true,
+      "detail": {
+        "reasons": [
+          "OVER_PAYMENT_LIMIT"
+        ]
+      }
+    },
+    {
+      "name": "Base mainnet cannot be used through MCP",
+      "ok": true,
+      "detail": {
+        "code": "NO_ADAPTER"
+      }
+    },
+    {
+      "name": "status: income received, nothing left open",
+      "ok": true
+    }
+  ],
+  "finishedAt": "2026-12-16T00:55:30.139Z",
+  "ok": false
+}

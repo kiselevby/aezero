@@ -181,7 +181,7 @@ export function runBaseLifecycle({ dir = defaultDir(), rpc = process.env.AEZERO_
   const thief = generateKey();
   const stolen = signDoc({ ...done.receipt, payer: thief.id }, thief);
   const t26 = agent.payee.verifyReceipt(stolen);
-  check('T26: a receipt for an observed settlement under another identity is rejected', t26.ok === false, { code: t26.code });
+  check('a receipt under another identity after payment is rejected', t26.ok === false, { code: t26.code });
   // 5b. Replay and double settlement of the same authorization.
   const replay = settlePayment({ payee: agent.payee, header: paid.header, expect: digest(offer), allowUnbound: false });
   check('the same authorization cannot be settled twice', replay.ok === false && replay.code === 'REPLAY', { code: replay.code });
@@ -192,6 +192,14 @@ export function runBaseLifecycle({ dir = defaultDir(), rpc = process.env.AEZERO_
   const resource = provider.payee.request({ network: BASE_SEPOLIA, asset: USDC, amount: usdc(0.25), memo: 'dataset: reference exchange rates', ttlSeconds: 600 });
   const bought = agent.signer.pay(resource);
   step('agent-paid-provider', { status: bought.status, reasons: bought.reasons, tx: bought.receipt?.settlement.tx });
+  // T26 as it happens: an observer sees the settlement on the chain and presents a receipt
+  // for it under its own identity BEFORE the real payer does.
+  if (bought.receipt) {
+    const observer = generateKey();
+    const claim = signDoc({ ...bought.receipt, payer: observer.id }, observer);
+    const first = provider.payee.verifyReceipt(claim);
+    check('T26 (before the payer): an observer\'s receipt for the observed settlement is rejected', first.ok === false && first.code !== 'REPLAY', { code: first.code });
+  }
   const providerCheck = bought.status === 'paid' ? provider.payee.verifyReceipt(bought.receipt) : { ok: false };
   check('provider verifies the payment and that it is bound to the agent', providerCheck.ok && providerCheck.bound && providerCheck.payer === agent.identity.id, { code: providerCheck.code });
   if (bought.status === 'paid') {

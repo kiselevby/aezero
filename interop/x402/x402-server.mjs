@@ -11,7 +11,7 @@ import { privateKeyToAccount, generatePrivateKey } from 'viem/accounts';
 import { baseSepolia } from 'viem/chains';
 
 const transport = viemHttp(process.env.CHAIN_URL ?? 'https://sepolia.base.org');
-const facilitatorAccount = privateKeyToAccount(generatePrivateKey());
+const facilitatorAccount = privateKeyToAccount(process.env.FACILITATOR_KEY ?? generatePrivateKey());
 const payTo = process.env.PAY_TO ?? privateKeyToAccount(generatePrivateKey()).address;
 const pub = createPublicClient({ chain: baseSepolia, transport, pollingInterval: 250 });
 const wallet = createWalletClient({ chain: baseSepolia, transport, account: facilitatorAccount });

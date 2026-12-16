@@ -1,0 +1,53 @@
+{
+  "network": "eip155:84532",
+  "sdk": "2.34.0",
+  "facilitator": "https://x402.org/facilitator",
+  "startedAt": "2026-12-16T00:46:53.437Z",
+  "results": [
+    {
+      "name": "L1: official @x402/fetch client -> AEZERO payee, live, no facilitator",
+      "ok": true,
+      "status": 200,
+      "settlement": {
+        "success": true,
+        "transaction": "0x201138e7f9231fcab465099833daf088056994bf9e4ef6d92ab7edf236e28a3c",
+        "network": "eip155:84532",
+        "payer": "0x8d99C5bEa452E0B3122b93B0472aEf250C94767F",
+        "amount": "10000"
+      },
+      "payeeUsdcBefore": "1410000",
+      "payeeUsdcAfter": "1420000",
+      "bound": false
+    },
+    {
+      "name": "L2: AEZERO client -> @x402/express server with the public facilitator (https://x402.org/facilitator)",
+      "ok": false,
+      "error": "{\"status\":\"unresolved\",\"body\":{}}\n\n402 !== 200\n"
+    },
+    {
+      "name": "L3: AEZERO client -> @x402/express server running the official SDK facilitator itself, live",
+      "ok": true,
+      "status": 200,
+      "gasFundingTx": "0x22e5779cbb731e86e8afdd70f079fa2eb4495aea8a66f130e5b957b538049c92",
+      "settlement": {
+        "success": true,
+        "transaction": "0xaa2d13893f9a1c2e9f82d6ba277310dbe930b896cfe6711f7f5e4fb24601b55f",
+        "network": "eip155:84532",
+        "payer": "0x3418AD9A1e1620b5d34c092A1c0B656C9fa727aC"
+      },
+      "payToUsdcBefore": "500000",
+      "payToUsdcAfter": "510000",
+      "receipt": {
+        "network": "eip155:84532",
+        "tx": "0xaa2d13893f9a1c2e9f82d6ba277310dbe930b896cfe6711f7f5e4fb24601b55f"
+      }
+    }
+  ],
+  "funding": {
+    "status": "paid",
+    "tx": "0xe205c5ad1ccc48f287e1123446bdc05df18804b97a40489569d18df047deecb1",
+    "account": "0x8d99C5bEa452E0B3122b93B0472aEf250C94767F"
+  },
+  "finishedAt": "2026-12-16T00:47:15.910Z",
+  "ok": false
+}

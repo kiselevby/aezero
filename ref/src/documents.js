@@ -12,7 +12,7 @@ const re = (pattern) => (v) => typeof v === 'string' && pattern.test(v);
 const listOf = (check, max = 256) => (v) => Array.isArray(v) && v.length <= max && v.every(check);
 
 export const is = {
-  text: (v) => typeof v === 'string' && v.length > 0 && v.length <= 2048,
+  text: (v) => typeof v === 'string' && v.length > 0 && [...v].length <= 2048,
   id: re(/^[A-Za-z0-9_-]{22,128}$/),
   key: re(/^aez:ed25519:[A-Za-z0-9_-]{43}$/),
   network: re(/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/),
@@ -32,7 +32,7 @@ const opt = (check) => ({ check, required: false });
 const obj = (schema, required = true) => ({ schema, required });
 const arr = (schema) => ({ items: schema, required: true });
 
-const SIG = obj({ alg: req((v) => v === 'ed25519'), key: req(is.key), value: req(is.text) });
+const SIG = obj({ alg: req((v) => v === 'ed25519'), key: req(is.key), value: req(re(/^[A-Za-z0-9_-]{86}$/)) });
 const OPT_SIG = { ...SIG, required: false };
 const HEADER = { type: req(is.text), v: req((v) => v === 1) };
 
@@ -154,6 +154,13 @@ export function parseJson(text) {
         expectKey = false;
       }
       i = j + 1;
+      continue;
+    }
+    if (c === '-' || (c >= '0' && c <= '9')) {
+      // Numbers are checked on the text (SPEC 1.1): no fraction, no exponent, no leading zero.
+      const m = /^(0|-?[1-9][0-9]*)([.eE0-9])?/.exec(text.slice(i, i + 40));
+      if (!m || m[2]) throw new ProtocolError('INVALID_DOCUMENT', 'number with fraction or exponent');
+      i += m[0].length;
       continue;
     }
     if (c === '{') { stack.push(new Set()); expectKey = true; } else if (c === '[') stack.push(null);

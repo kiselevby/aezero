@@ -22,12 +22,28 @@ export function generateKey() {
   return keyFromSeed(randomBytes(32));
 }
 
+const P = 2n ** 255n - 19n;
+// y values (sign bit cleared) of the small-order points (SPEC 1.3): 0, 1, p - 1, and the two of order 8.
+const SMALL_ORDER_Y = new Set([0n, 1n, P - 1n,
+  BigInt('0x05fc536d880238b13933c6d305acdfd5f098eff289f4c345b027b2c28f95e826'),
+  BigInt('0x7a03ac9277fdc74ec6cc392cfa53202a0f67100d760b3cba4fd84d3d706a17c7')]);
+
+/** True if 32 bytes are a canonical encoding of a point not of small order (SPEC 1.3). */
+export function isStrictPoint(bytes) {
+  if (bytes.length !== 32) return false;
+  const le = Buffer.from(bytes);
+  le[31] &= 0x7f;
+  const y = BigInt(`0x${Buffer.from(le).reverse().toString('hex')}`);
+  return y < P && !SMALL_ORDER_Y.has(y);
+}
+
 /** Decodes an `aez:ed25519:` identifier into a public KeyObject; throws if malformed. */
 export function publicKeyFromId(id) {
   if (typeof id !== 'string' || !id.startsWith(KEY_PREFIX)) throw new TypeError('not an aez:ed25519 key id');
   const enc = id.slice(KEY_PREFIX.length);
   const raw = Buffer.from(enc, 'base64url');
   if (raw.length !== 32 || raw.toString('base64url') !== enc) throw new TypeError('malformed key id');
+  if (!isStrictPoint(raw)) throw new TypeError('non-canonical or small-order key');
   return createPublicKey({ key: Buffer.concat([SPKI_PREFIX, raw]), format: 'der', type: 'spki' });
 }
 
@@ -52,6 +68,9 @@ export function verifyDoc(doc, expectedKey) {
     if (expectedKey !== undefined && sig.key !== expectedKey) return false;
     const signature = Buffer.from(sig.value, 'base64url');
     if (signature.length !== 64 || signature.toString('base64url') !== sig.value) return false;
+    if (!isStrictPoint(signature.subarray(0, 32))) return false;
+    const s = BigInt(`0x${Buffer.from(signature.subarray(32)).reverse().toString('hex')}`);
+    if (s >= 2n ** 252n + 27742317777372353535851937790883648493n) return false;
     return ed25519Verify(null, signingInput(doc), publicKeyFromId(sig.key), signature);
   } catch {
     return false;

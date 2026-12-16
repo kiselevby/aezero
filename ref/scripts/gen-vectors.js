@@ -113,52 +113,76 @@ const cases = [
   return { name, now: at, isolated, intent: i, policy, ledger, expected: result };
 });
 
-// Negative vectors: inputs every implementation MUST reject. `text` is raw JSON as received;
-// `doc` is a parsed document. `check` is what fails: "parse" (format) or "signature".
-const { sig: requestSig, ...requestBody } = signed.request;
-const tamper = (doc, fields) => ({ ...doc, ...fields });
-const sigValue = (doc, value) => ({ ...doc, sig: { ...doc.sig, value } });
+// Negative vectors: inputs every implementation MUST reject. Each is the raw JSON `text` as
+// received (so this file itself stays valid under section 1). `check` is where it fails:
+// "parse" (section 1 and schemas) or "signature" (1.3 and the signer rule of the type).
+const { sig: _requestSig, ...requestBody } = signed.request;
+const json = (doc) => JSON.stringify(doc);
+const tamper = (doc, fields) => json({ ...doc, ...fields });
+const sigValue = (doc, value) => json({ ...doc, sig: { ...doc.sig, value } });
 const L = 2n ** 252n + 27742317777372353535851937790883648493n;
+const P = 2n ** 255n - 19n;
+const le32 = (n) => Buffer.from(n.toString(16).padStart(64, '0'), 'hex').reverse();
 const highS = (() => {
   const raw = Buffer.from(signed.request.sig.value, 'base64url');
   const s = BigInt(`0x${Buffer.from(raw.subarray(32)).reverse().toString('hex')}`) + L;
-  const sBytes = Buffer.from(s.toString(16).padStart(64, '0'), 'hex').reverse();
-  return Buffer.concat([raw.subarray(0, 32), sBytes]).toString('base64url');
+  return Buffer.concat([raw.subarray(0, 32), le32(s)]).toString('base64url');
 })();
+// A "signature" that a cofactorless verifier without point checks accepts for any message:
+// R = identity, S = 0, under a public key that is the identity point (or a non-canonical
+// encoding of it).
+const forgedUnder = (pointBytes) => {
+  const key = `aez:ed25519:${pointBytes.toString('base64url')}`;
+  const value = Buffer.concat([le32(1n), Buffer.alloc(32)]).toString('base64url');
+  return json({ ...requestBody, payee: key, sig: { alg: 'ed25519', key, value } });
+};
+const nonCanonicalPayee = (() => {
+  // Same 32 bytes as the payee key, with non-zero unused trailing bits in the last character.
+  const id = keys.payee.id;
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const last = alphabet.indexOf(id.at(-1));
+  const variant = id.slice(0, -1) + alphabet[(last & ~3) | ((last & 3) ^ 1)];
+  return json({ ...signed.request, payee: variant, sig: { ...signed.request.sig, key: variant } });
+})();
+const identityText = json(signed.identity);
 const negative = [
-  ['duplicate key', 'aezero/request', { text: `{"amount":"1",${JSON.stringify(signed.request).slice(1)}` }, 'parse'],
-  ['fractional seconds', 'aezero/request', { doc: tamper(signed.request, { expires: '2026-01-10T00:05:00.5Z' }) }, 'parse'],
-  ['time with offset', 'aezero/request', { doc: tamper(signed.request, { expires: '2026-01-10T00:05:00+00:00' }) }, 'parse'],
-  ['impossible date', 'aezero/request', { doc: tamper(signed.request, { expires: '2026-02-30T00:00:00Z' }) }, 'parse'],
-  ['amount with leading zero', 'aezero/request', { doc: tamper(signed.request, { amount: '0250' }) }, 'parse'],
-  ['amount as a number', 'aezero/request', { doc: tamper(signed.request, { amount: 250 }) }, 'parse'],
-  ['amount with 79 digits', 'aezero/request', { doc: tamper(signed.request, { amount: '1'.repeat(79) }) }, 'parse'],
-  ['trailing newline in a pattern field', 'aezero/request', { doc: tamper(signed.request, { network: `${SIM}\n` }) }, 'parse'],
-  ['non-integer number', 'aezero/identity', { doc: tamper(signed.identity, { seq: 1.5 }) }, 'parse'],
-  ['unknown version', 'aezero/request', { doc: tamper(signed.request, { v: 2 }) }, 'parse'],
-  ['unknown type', 'aezero/request', { doc: tamper(signed.request, { type: 'aezero/requests' }) }, 'parse'],
-  ['unpaired surrogate', 'aezero/request', { text: JSON.stringify(signed.request).replace('"GET /report"', '"GET \\ud800"') }, 'parse'],
-  ['payee without signature', 'aezero/request', { doc: requestBody }, 'signature'],
-  ['signature without payee', 'aezero/request', { doc: (() => { const { payee: _p, ...rest } = signed.request; return rest; })() }, 'signature'],
-  ['modified after signing', 'aezero/request', { doc: tamper(signed.request, { amount: '251' }) }, 'signature'],
-  ['added field after signing', 'aezero/request', { doc: tamper(signed.request, { note: 'pay more' }) }, 'signature'],
-  ['signature with padding', 'aezero/request', { doc: sigValue(signed.request, `${signed.request.sig.value}==`) }, 'signature'],
-  ['signature S not below L', 'aezero/request', { doc: sigValue(signed.request, highS) }, 'signature'],
-  ['non-canonical base64url key', 'aezero/request', { doc: tamper(signed.request, { payee: `${keys.payee.id.slice(0, -1)}${String.fromCharCode(keys.payee.id.charCodeAt(keys.payee.id.length - 1) + 1)}` }) }, 'signature'],
-  ['receipt signed by another key', 'aezero/receipt', { doc: signDoc(signed.receipt, keys.payee) }, 'signature'],
-  ['operator request without its kind fields', 'aezero/operator-request', { doc: (() => { const { reasons: _r, ...rest } = signed['operator-request']; return signDoc(rest, keys.agent); })() }, 'parse'],
-].map(([name, type, input, check]) => ({ name, type, ...input, check }));
-// Self-check: every negative vector is rejected by this implementation, for the stated reason.
+  ['duplicate key', 'aezero/request', `{"amount":"1",${json(signed.request).slice(1)}`, 'parse'],
+  ['number with a fraction', 'aezero/identity', identityText.replace('"seq":1', '"seq":1.5'), 'parse'],
+  ['integer written with a fraction', 'aezero/identity', identityText.replace('"seq":1', '"seq":1.0'), 'parse'],
+  ['integer written with an exponent', 'aezero/identity', identityText.replace('"seq":1', '"seq":1e0'), 'parse'],
+  ['negative zero', 'aezero/identity', identityText.replace('"seq":1', '"seq":-0'), 'parse'],
+  ['fractional seconds', 'aezero/request', tamper(signed.request, { expires: '2026-01-10T00:05:00.5Z' }), 'parse'],
+  ['time with offset', 'aezero/request', tamper(signed.request, { expires: '2026-01-10T00:05:00+00:00' }), 'parse'],
+  ['impossible date', 'aezero/request', tamper(signed.request, { expires: '2026-02-30T00:00:00Z' }), 'parse'],
+  ['amount with leading zero', 'aezero/request', tamper(signed.request, { amount: '0250' }), 'parse'],
+  ['amount as a number', 'aezero/request', tamper(signed.request, { amount: 250 }), 'parse'],
+  ['amount with 79 digits', 'aezero/request', tamper(signed.request, { amount: '1'.repeat(79) }), 'parse'],
+  ['trailing newline in a pattern field', 'aezero/request', tamper(signed.request, { network: `${SIM}\n` }), 'parse'],
+  ['unknown version', 'aezero/request', tamper(signed.request, { v: 2 }), 'parse'],
+  ['unknown type', 'aezero/request', tamper(signed.request, { type: 'aezero/requests' }), 'parse'],
+  ['unpaired surrogate', 'aezero/request', json(signed.request).replace('"GET /report"', '"GET \\ud800"'), 'parse'],
+  ['signature with padding', 'aezero/request', sigValue(signed.request, `${signed.request.sig.value}==`), 'parse'],
+  ['operator request without its kind fields', 'aezero/operator-request', (() => { const { reasons: _r, ...rest } = signed['operator-request']; return json(signDoc(rest, keys.agent)); })(), 'parse'],
+  ['payee without signature', 'aezero/request', json(requestBody), 'signature'],
+  ['signature without payee', 'aezero/request', (() => { const { payee: _p, ...rest } = signed.request; return json(rest); })(), 'signature'],
+  ['modified after signing', 'aezero/request', tamper(signed.request, { amount: '251' }), 'signature'],
+  ['added field after signing', 'aezero/request', tamper(signed.request, { note: 'pay more' }), 'signature'],
+  ['signature S not below L', 'aezero/request', sigValue(signed.request, highS), 'signature'],
+  ['non-canonical base64url key (same bytes)', 'aezero/request', nonCanonicalPayee, 'signature'],
+  ['small-order key with a forged signature', 'aezero/request', forgedUnder(le32(1n)), 'signature'],
+  ['non-canonical point encoding with a forged signature', 'aezero/request', forgedUnder(le32(P + 1n)), 'signature'],
+  ['receipt signed by another key', 'aezero/receipt', json(signDoc(signed.receipt, keys.payee)), 'signature'],
+].map(([name, type, text, check]) => ({ name, type, text, check }));
+// Self-check: this implementation rejects every negative vector, at the stated check.
+const signerOf = (doc) => (doc.type === 'aezero/receipt' ? doc.payer : doc.payee);
 for (const n of negative) {
-  let parsed = null;
-  try { parsed = parse(n.type, n.text ?? n.doc); } catch { parsed = null; }
-  if (n.check === 'parse' && parsed) throw new Error(`negative vector accepted: ${n.name}`);
+  let raw = null;
+  try { ({ raw } = parse(n.type, n.text)); } catch { raw = null; }
+  if (n.check === 'parse' && raw) throw new Error(`negative vector accepted at parsing: ${n.name}`);
   if (n.check === 'signature') {
-    if (!parsed) throw new Error(`negative vector fails parsing, not signature: ${n.name}`);
-    const who = n.type === 'aezero/request' ? n.doc.payee : n.doc.payer;
-    let ok = false;
-    try { ok = n.type === 'aezero/request' ? (n.doc.payee !== undefined && n.doc.sig !== undefined && verifyDoc(n.doc, who)) : verifyDoc(n.doc, who); } catch { ok = false; }
-    if (ok) throw new Error(`negative vector verifies: ${n.name}`);
+    if (!raw) throw new Error(`negative vector fails parsing, not signature: ${n.name}`);
+    const who = signerOf(raw);
+    if (who !== undefined && raw.sig !== undefined && verifyDoc(raw, who)) throw new Error(`negative vector verifies: ${n.name}`);
   }
 }
 

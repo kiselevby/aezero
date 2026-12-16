@@ -21,7 +21,7 @@ Call `authority` (CLI `aezero authority`, MCP `authority_check`). It returns you
 
 ## When you meet a 402 or need to pay
 
-1. **Terms:** take the payment terms (`aezero/request`) from the counterparty. In x402 they are in `PAYMENT-REQUIRED` (`accepts[].extra.aezeroRequest`).
+1. **Terms:** take the payment terms (`aezero/request`) from the counterparty. In x402 they are in `PAYMENT-REQUIRED`, at `extensions.aezero.info.request`; `accepts[].extra.aezeroRequest` holds their digest.
 2. **Prepare (optional):** `payment.prepare` shows what the signer would decide, without paying.
 3. **Pay:** `payment.pay`. Act on the result:
    - `paid` or `authorized` → deliver the receipt to the counterparty (x402: in `PAYMENT-SIGNATURE`).

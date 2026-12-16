@@ -1713,226 +1713,81 @@
       "check": "parse"
     },
     {
+      "name": "number with a fraction",
+      "type": "aezero/identity",
+      "text": "{\"type\":\"aezero/identity\",\"v\":1,\"id\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"seq\":1.5,\"created\":\"2026-01-01T00:00:00Z\",\"operator\":\"aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw\",\"wallets\":[{\"network\":\"aezsim:testnet\",\"address\":\"aezsim11111111111111111111111111111111111111111\",\"adapter\":\"sim-ledger\"}],\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"value\":\"Gaqi3qVB_QxWYHqVnv6VglBo3J5DmcCks9BUbsTrunoAIz0RWIULMi6AAGAZveWpXZrkLcJ3_VTbqKhLVdXTBQ\"}}",
+      "check": "parse"
+    },
+    {
+      "name": "integer written with a fraction",
+      "type": "aezero/identity",
+      "text": "{\"type\":\"aezero/identity\",\"v\":1,\"id\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"seq\":1.0,\"created\":\"2026-01-01T00:00:00Z\",\"operator\":\"aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw\",\"wallets\":[{\"network\":\"aezsim:testnet\",\"address\":\"aezsim11111111111111111111111111111111111111111\",\"adapter\":\"sim-ledger\"}],\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"value\":\"Gaqi3qVB_QxWYHqVnv6VglBo3J5DmcCks9BUbsTrunoAIz0RWIULMi6AAGAZveWpXZrkLcJ3_VTbqKhLVdXTBQ\"}}",
+      "check": "parse"
+    },
+    {
+      "name": "integer written with an exponent",
+      "type": "aezero/identity",
+      "text": "{\"type\":\"aezero/identity\",\"v\":1,\"id\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"seq\":1e0,\"created\":\"2026-01-01T00:00:00Z\",\"operator\":\"aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw\",\"wallets\":[{\"network\":\"aezsim:testnet\",\"address\":\"aezsim11111111111111111111111111111111111111111\",\"adapter\":\"sim-ledger\"}],\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"value\":\"Gaqi3qVB_QxWYHqVnv6VglBo3J5DmcCks9BUbsTrunoAIz0RWIULMi6AAGAZveWpXZrkLcJ3_VTbqKhLVdXTBQ\"}}",
+      "check": "parse"
+    },
+    {
+      "name": "negative zero",
+      "type": "aezero/identity",
+      "text": "{\"type\":\"aezero/identity\",\"v\":1,\"id\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"seq\":-0,\"created\":\"2026-01-01T00:00:00Z\",\"operator\":\"aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw\",\"wallets\":[{\"network\":\"aezsim:testnet\",\"address\":\"aezsim11111111111111111111111111111111111111111\",\"adapter\":\"sim-ledger\"}],\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"value\":\"Gaqi3qVB_QxWYHqVnv6VglBo3J5DmcCks9BUbsTrunoAIz0RWIULMi6AAGAZveWpXZrkLcJ3_VTbqKhLVdXTBQ\"}}",
+      "check": "parse"
+    },
+    {
       "name": "fractional seconds",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": "250",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00.5Z",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
-        }
-      },
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00.5Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"}}",
       "check": "parse"
     },
     {
       "name": "time with offset",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": "250",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00+00:00",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
-        }
-      },
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00+00:00\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"}}",
       "check": "parse"
     },
     {
       "name": "impossible date",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": "250",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-02-30T00:00:00Z",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
-        }
-      },
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-02-30T00:00:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"}}",
       "check": "parse"
     },
     {
       "name": "amount with leading zero",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": "0250",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00Z",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
-        }
-      },
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"0250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"}}",
       "check": "parse"
     },
     {
       "name": "amount as a number",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": 250,
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00Z",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
-        }
-      },
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":250,\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"}}",
       "check": "parse"
     },
     {
       "name": "amount with 79 digits",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": "1111111111111111111111111111111111111111111111111111111111111111111111111111111",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00Z",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
-        }
-      },
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"1111111111111111111111111111111111111111111111111111111111111111111111111111111\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"}}",
       "check": "parse"
     },
     {
       "name": "trailing newline in a pattern field",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet\n",
-        "asset": "native",
-        "amount": "250",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00Z",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
-        }
-      },
-      "check": "parse"
-    },
-    {
-      "name": "non-integer number",
-      "type": "aezero/identity",
-      "doc": {
-        "type": "aezero/identity",
-        "v": 1,
-        "id": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
-        "seq": 1.5,
-        "created": "2026-01-01T00:00:00Z",
-        "operator": "aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw",
-        "wallets": [
-          {
-            "network": "aezsim:testnet",
-            "address": "aezsim11111111111111111111111111111111111111111",
-            "adapter": "sim-ledger"
-          }
-        ],
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
-          "value": "Gaqi3qVB_QxWYHqVnv6VglBo3J5DmcCks9BUbsTrunoAIz0RWIULMi6AAGAZveWpXZrkLcJ3_VTbqKhLVdXTBQ"
-        }
-      },
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\\n\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"}}",
       "check": "parse"
     },
     {
       "name": "unknown version",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 2,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": "250",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00Z",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
-        }
-      },
+      "text": "{\"type\":\"aezero/request\",\"v\":2,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"}}",
       "check": "parse"
     },
     {
       "name": "unknown type",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/requests",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": "250",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00Z",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
-        }
-      },
+      "text": "{\"type\":\"aezero/requests\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"}}",
       "check": "parse"
     },
     {
@@ -1942,208 +1797,70 @@
       "check": "parse"
     },
     {
+      "name": "signature with padding",
+      "type": "aezero/request",
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA==\"}}",
+      "check": "parse"
+    },
+    {
+      "name": "operator request without its kind fields",
+      "type": "aezero/operator-request",
+      "text": "{\"type\":\"aezero/operator-request\",\"v\":1,\"kind\":\"approval\",\"agent\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"intent\":{\"type\":\"aezero/intent\",\"v\":1,\"id\":\"BBBBBBBBBBBBBBBBBBBBBB\",\"agent\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"request\":\"sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"created\":\"2026-01-10T00:00:00Z\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"value\":\"Va9pEtTIE8iobFj9K-W4qJ1MPtrJFaNoZh8K6gZ4wa10aU4cOZ42SjwRiDbVZfutO_Bd8jrSUi8OT5XcM6_YBA\"}},\"created\":\"2026-01-10T00:00:00Z\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"value\":\"hCqERynb6232Ty-WD6SA-IkkijnGyXTYboerU73H19pLx2wYZ7fbxHbVb0gDMqVp9OnhzYDvrSU3Y6IXyi9bAg\"}}",
+      "check": "parse"
+    },
+    {
       "name": "payee without signature",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": "250",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00Z",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo"
-      },
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\"}",
       "check": "signature"
     },
     {
       "name": "signature without payee",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": "250",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00Z",
-        "memo": "GET /report",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
-        }
-      },
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"}}",
       "check": "signature"
     },
     {
       "name": "modified after signing",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": "251",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00Z",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
-        }
-      },
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"251\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"}}",
       "check": "signature"
     },
     {
       "name": "added field after signing",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": "250",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00Z",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
-        },
-        "note": "pay more"
-      },
-      "check": "signature"
-    },
-    {
-      "name": "signature with padding",
-      "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": "250",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00Z",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA=="
-        }
-      },
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"},\"note\":\"pay more\"}",
       "check": "signature"
     },
     {
       "name": "signature S not below L",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": "250",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00Z",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuDpY4A87S-e_6SDbZ1JGLtDFzvk9VznY9pYgufJoG1DEA"
-        }
-      },
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuDpY4A87S-e_6SDbZ1JGLtDFzvk9VznY9pYgufJoG1DEA\"}}",
       "check": "signature"
     },
     {
-      "name": "non-canonical base64url key",
+      "name": "non-canonical base64url key (same bytes)",
       "type": "aezero/request",
-      "doc": {
-        "type": "aezero/request",
-        "v": 1,
-        "id": "AAAAAAAAAAAAAAAAAAAAAA",
-        "network": "aezsim:testnet",
-        "asset": "native",
-        "amount": "250",
-        "payTo": "aezsim10000000000000000000000000000000000000000",
-        "expires": "2026-01-10T00:05:00Z",
-        "memo": "GET /report",
-        "payee": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEup",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA"
-        }
-      },
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEup\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEup\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\"}}",
+      "check": "signature"
+    },
+    {
+      "name": "small-order key with a forged signature",
+      "type": "aezero/request",
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"value\":\"AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}",
+      "check": "signature"
+    },
+    {
+      "name": "non-canonical point encoding with a forged signature",
+      "type": "aezero/request",
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:7v_______________________________________38\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:7v_______________________________________38\",\"value\":\"AQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}}",
       "check": "signature"
     },
     {
       "name": "receipt signed by another key",
       "type": "aezero/receipt",
-      "doc": {
-        "type": "aezero/receipt",
-        "v": 1,
-        "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
-        "payer": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
-        "settlement": {
-          "network": "aezsim:testnet",
-          "tx": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
-        },
-        "created": "2026-01-10T00:00:10Z",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo",
-          "value": "D1Sc0eZzdZ52Wr0WQet_q4Ugv6Xp9o4M9oclXwhFIymBm7cI6I7SwK6dQ9R7Cg4LEf2B7pRV14oEO0dKKpV8DQ"
-        }
-      },
+      "text": "{\"type\":\"aezero/receipt\",\"v\":1,\"request\":\"sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588\",\"payer\":\"aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto\",\"settlement\":{\"network\":\"aezsim:testnet\",\"tx\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\"},\"created\":\"2026-01-10T00:00:10Z\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"D1Sc0eZzdZ52Wr0WQet_q4Ugv6Xp9o4M9oclXwhFIymBm7cI6I7SwK6dQ9R7Cg4LEf2B7pRV14oEO0dKKpV8DQ\"}}",
       "check": "signature"
-    },
-    {
-      "name": "operator request without its kind fields",
-      "type": "aezero/operator-request",
-      "doc": {
-        "type": "aezero/operator-request",
-        "v": 1,
-        "kind": "approval",
-        "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
-        "intent": {
-          "type": "aezero/intent",
-          "v": 1,
-          "id": "BBBBBBBBBBBBBBBBBBBBBB",
-          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
-          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
-          "network": "aezsim:testnet",
-          "asset": "native",
-          "amount": "250",
-          "payTo": "aezsim10000000000000000000000000000000000000000",
-          "created": "2026-01-10T00:00:00Z",
-          "sig": {
-            "alg": "ed25519",
-            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
-            "value": "Va9pEtTIE8iobFj9K-W4qJ1MPtrJFaNoZh8K6gZ4wa10aU4cOZ42SjwRiDbVZfutO_Bd8jrSUi8OT5XcM6_YBA"
-          }
-        },
-        "created": "2026-01-10T00:00:00Z",
-        "sig": {
-          "alg": "ed25519",
-          "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
-          "value": "hCqERynb6232Ty-WD6SA-IkkijnGyXTYboerU73H19pLx2wYZ7fbxHbVb0gDMqVp9OnhzYDvrSU3Y6IXyi9bAg"
-        }
-      },
-      "check": "parse"
     }
   ]
 }

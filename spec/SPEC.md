@@ -36,7 +36,8 @@ Every AEZERO document is a JSON object with at least `{ "type": "aezero/<kind>",
 - An implementation MUST reject a document with an unknown `type`, or with a `v` it does not support.
 - An implementation MUST ignore unknown fields. Signatures always cover them.
 - Documents MUST NOT contain duplicate object keys, or strings with unpaired UTF-16 surrogates. Receivers MUST reject them.
-- Values are limited to strings, booleans, `null`, arrays, objects, and integers in the range ±(2^53 − 1). Non-integer numbers MUST NOT appear.
+- Values are limited to strings, booleans, `null`, arrays, objects, and integers in the range ±(2^53 − 1). The rule applies to the JSON text: every number MUST match `0|-?[1-9][0-9]*` (no fraction, no exponent, no `-0`), so `1.0`, `1e0` and `-0` are rejected even where a parser would read them as `1`.
+- String lengths in `schemas.json` count Unicode code points.
 - Field patterns in `schemas.json` are full-string matches. A trailing newline never matches. (Some regular-expression engines let `$` match before a final newline. Implementations MUST NOT rely on that behaviour.)
 
 ### 1.2 Canonical form
@@ -52,7 +53,12 @@ For the value space of 1.1, this is identical to RFC 8785 (JCS).
 
 ### 1.3 Keys, identifiers, signatures
 
-- Signature algorithm: Ed25519 (RFC 8032). Verifiers MUST reject a signature whose scalar `S` is not less than the group order `L`, and a public key that is not a valid 32-byte encoding.
+- Signature algorithm: Ed25519 (RFC 8032), verified with the cofactorless equation `[S]B = R + [k]A`. Verifiers MUST reject:
+  - a signature whose scalar `S` is not less than the group order `L`;
+  - a public key `A`, or the point `R` of a signature, whose encoding is not canonical: with the sign bit cleared, the little-endian value `y` is not less than p = 2^255 − 19;
+  - `A` or `R` of small order: with the sign bit cleared, `y` is 0, 1, p − 1, or one of the two order-8 values `26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05` and `c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a` (32 bytes, as encoded).
+
+  Generic Ed25519 libraries do not all make these checks; under a small-order key, a signature can verify for every message. These are the rules of libsodium's `crypto_sign_verify_detached`.
 - Base64url: RFC 4648 §5 without padding. Decoders MUST reject padding, characters outside the alphabet, and encodings whose unused trailing bits are not zero.
 - Key identifier: `aez:ed25519:` followed by the base64url encoding of the 32-byte raw public key.
 - A signed document carries `"sig": { "alg": "ed25519", "key": "aez:ed25519:...", "value": "<base64url of the 64-byte signature>" }`.
@@ -143,8 +149,8 @@ The mandate is an `aezero/policy` document signed by the operator key named in t
 - `payees` lists allowed `payTo` values (network addresses). Only the exact list `["*"]` allows any payee.
 - If several `limits` entries match a network and asset, the first one is used. A payment whose network and asset have no entry is denied.
 - `approvalAbove` is optional. Payments above it need an approval (3.4) even when within the other limits.
-- A signer installs a mandate only if it is valid (signed by the operator, for this agent, current) and its `issued` is later than that of the mandate it replaces. Otherwise it refuses with `STALE_MANDATE`. The operator narrows or revokes authority by signing a newer mandate.
-- **Everything that leaves the signer's wallets counts against the mandate:** payments, contributions, and network fees. Fees count against the limit entry for the fee's asset (usually `native`). An action that may pay a fee is refused (`FEES_NOT_ALLOWED`) unless that entry exists and the action's maximum fee fits in it.
+- A signer installs a mandate only if it is schema-valid, signed by the identity's operator, for this agent, and current (the current time is in `[issued, expires)`); otherwise it refuses with `INVALID_POLICY`. It also refuses, with `STALE_MANDATE`, a mandate whose `issued` is not later than that of the installed one, expired or not. The operator narrows or revokes authority by signing a newer mandate.
+- **Everything that leaves the signer's wallets counts against the mandate:** payments, contributions, and network fees. Fees count against the limit entry for the action's network and the fee's asset (usually `native`). An action whose maximum fee is greater than zero is refused (`FEES_NOT_ALLOWED`) unless the mandate is valid, the network is in `networks`, that entry exists, and `spent` + `maxFee` (+ the payment `amount` when the payment is in the fee's asset) ≤ `maxPerPeriod`, with `spent` as in 3.3 step 6. `maxPerPayment` and `approvalAbove` do not apply to fees. A network without fees needs no entry.
 
 ### 3.3 Intent and evaluation
 
@@ -171,6 +177,7 @@ Evaluation has these inputs:
 - the mandate;
 - the identity;
 - the signer's network classification (1.5);
+- whether the signer's isolation is verified (3.6);
 - the current time (3.6);
 - the ledger (3.5).
 
@@ -218,7 +225,8 @@ The agent asks its operator for something with one document. The operator may re
 | `funding` | `network`, `asset`, `address`, `amount`, `reason` | send funds to this wallet |
 | `mandate` | `draft` (the fields of a mandate, unsigned), `wallets` | review this proposed mandate and sign it |
 
-An operator request is only a request. It grants nothing until the operator signs a mandate or an approval.
+- `funding.amount` is the payment amount that could not be paid. `mandate.draft` holds mandate fields without `type`, `v` and `sig`; when present, `draft.agent` equals `agent`. `wallets` is a copy of the identity's wallets.
+- An operator request is only a request. It grants nothing until the operator signs a mandate or an approval. Its content was produced by the agent: an operator tool MUST verify the request's signature and, for `approval`, the intent's signature by `agent`, and MUST show the operator the intent's `network`, `asset`, `amount` and `payTo` before signing.
 
 ### 3.5 Ledger
 
@@ -238,7 +246,9 @@ The signer keeps an append-only ledger. Each entry is a JSON object `{ "at": <ti
 
 Rules:
 
-- A `pending` entry is **unresolved** while no later `payment` or `aborted` entry has the same `intent.id`.
+- "Later" means later in the ledger's order.
+- A `fee` field is `{ "network", "asset", "amount" }`, or `null` when no fee was paid.
+- A `pending` entry is **unresolved** while no later `payment` or `aborted` entry has the same `intent.id`. Until then it counts as spending, together with its maximum fee.
 - **Spending entries** (3.3 step 6) are: `payment` entries, unresolved `pending` entries, and `fee` entries. Fees recorded on `payment` and `received` entries also count.
 - A ledger that cannot be read completely, including a torn last line, MUST cause refusal. It is never treated as an empty history. A missing ledger in an existing state is corruption: deleting it must not reset limits.
 - Implementations MAY add kinds. Unknown kinds do not count as spending.
@@ -254,7 +264,7 @@ The agent is assumed to run arbitrary code with all the permissions of its own o
 | I3 | Code integrity | The agent principal cannot modify the code the signer runs, including the interpreter, libraries, and adapters. Changing that code requires the operator |
 | I4 | Single entry | The agent principal can only submit requests (payment terms, intents, receipts to verify, queries) that the signer evaluates. No argument, environment variable, file, or mode it controls can skip evaluation or change protected state |
 | I5 | Serialization | Evaluation and ledger appends are atomic. Two concurrent operations cannot both pass a limit against the same ledger state |
-| I6 | Time | The signer uses a clock the agent principal cannot set. It refuses with `CLOCK_ROLLBACK` when the current time is earlier than the latest `at` in its ledger |
+| I6 | Time | The signer uses a clock the agent principal cannot set: it never takes the current time from a request. Every operation that reads or writes its state refuses with `CLOCK_ROLLBACK` when the current time is earlier than the latest `at` in its ledger. Only the operator can recover from that (by fixing the clock) |
 | I7 | Operator authority | The operator key, or whatever credential creates mandates and approvals, is unavailable to both the agent principal and the signer process |
 
 The mechanism is not prescribed. Examples:
@@ -271,7 +281,7 @@ Using a mechanism does not by itself prove the properties.
 - its state and code are owned by identities other than the caller and are not writable by the caller;
 - I6 holds.
 
-It reports `isolation: "verified"` or `isolation: "unverified"`. With `unverified`, the signer MUST refuse every network classified `mainnet`, whatever the mandate says (3.3 step 2). An implementation without isolation is therefore usable only with test assets.
+It reports `isolation: "verified"` or `isolation: "unverified"` with its authority summary, so the agent and the operator can see it. A failed required check (for example the state is writable by the caller) is not a third mode: the signer refuses everything with `INSECURE_STATE`. With `unverified`, the signer MUST refuse every network classified `mainnet`, whatever the mandate says (3.3 step 2). An implementation without isolation is therefore usable only with test assets.
 
 **Residual.** An agent principal with administrator rights over the host defeats every local mechanism. Against that, only enforcement outside the host (for example on-chain) helps.
 
@@ -346,7 +356,7 @@ An unresolved `pending` entry counts as spending and blocks another payment of t
 - not found, and the lookup is final or the adapter proves the transfer can no longer happen (for example an authorization expired unused) → `aborted`;
 - otherwise it stays `pending` for the operator.
 
-The signer refuses without creating a payment, reporting the first applicable code. All codes except the last two are checked before evaluation; `INTENT_MISMATCH` and `FEES_NOT_ALLOWED` are checked after it:
+The signer refuses without creating a payment. The table lists the codes in the reference order; `INTENT_MISMATCH` is checked before evaluation, `FEES_NOT_ALLOWED` after it, and approval checks after both:
 
 | Code | Condition |
 |---|---|
@@ -363,8 +373,11 @@ The signer refuses without creating a payment, reporting the first applicable co
 | `NO_ADAPTER` / `NO_WALLET` | no adapter or no wallet for the network |
 | `INTENT_MISMATCH` | an approved intent does not match the terms |
 | `FEES_NOT_ALLOWED` | the action may pay a fee the mandate does not cover (3.2) |
+| `INVALID_APPROVAL` / `APPROVAL_MISMATCH` / `APPROVAL_EXPIRED` / `APPROVAL_REUSED` | the approval is not signed by the operator, is for another intent, has expired, or was used (3.4) |
 
-Refusal codes are informative. Interoperability depends on the refusal, not on the code. If the decision allows payment but the balance is too low, the signer returns an operator request of kind `funding` instead of paying.
+Refusal codes and their order are informative. Interoperability depends on the refusal, not on the code. If the decision allows payment but the balance is too low, the signer returns an operator request of kind `funding` instead of paying.
+
+**Retries.** A refusal writes nothing that counts as spending, so the agent MAY retry it. `SIGNER_BUSY` in particular means the operation did not start. A retry of the same terms is safe in every state: the duplicate checks (`DUPLICATE_PAYMENT`, `PAYMENT_PENDING`) let at most one payment of one set of terms count or settle. An `unresolved` result MUST NOT be retried with new terms for the same purchase; it is resolved by reconciliation.
 
 ### 4.5 Payee-settled payments
 
@@ -399,7 +412,7 @@ The payee MUST accept a payment only if all of the following hold. The rejection
 
 1. The receipt signature is valid for `payer` (`INVALID_RECEIPT`).
 2. `request` equals the digest of terms the payee itself issued, and `settlement.network` equals their `network` (`UNKNOWN_REQUEST`). Expiry is not checked here. `expires` limits when a payer may start paying.
-3. The payee's own adapter confirms on the network that `settlement.tx` transferred at least `amount` of `asset` to `payTo` (`NOT_SETTLED`).
+3. The receipt has `settlement.tx`, and the payee's own adapter confirms on the network that it transferred at least `amount` of `asset` to `payTo` (`NOT_SETTLED`).
 4. The reference recorded on the network for `settlement.tx` equals `bind(request, payer)` for identified payments, or `request` for anonymous ones (`WRONG_REFERENCE`).
 5. Neither this `request` nor this `settlement.tx` was accepted before (`REPLAY`). Transaction ids are compared in the adapter's canonical form (Appendix A).
 6. If the adapter reports the transaction is not final and the payee requires finality, reject with `NOT_FINAL` and verify again later.
@@ -410,7 +423,7 @@ Verification MUST be atomic with respect to other verifications by the same paye
 
 **An anonymous payment's receipt is a bearer claim.** Anyone who observes the settlement can present a receipt for it first. A payee MUST then deliver only over the channel that received the terms (for HTTP, the same connection or a session bound to the terms when issued), and MUST NOT treat `payer` as proof of who paid.
 
-A receipt alone is never proof of payment. Only steps 3 and 4 are.
+A receipt alone is never proof of payment. Only steps 3 and 4 are. A receipt without `tx` (payee-settled, 4.5) is accepted only through 4.5, where the payee submits the authorization itself; presented to this procedure it fails step 3.
 
 ## 5. Message binding
 
@@ -469,7 +482,7 @@ A server MAY accept payments without a receipt, as from any x402 client. It then
 
 An implementation conforms to `aezero/1` if it:
 
-1. reproduces every positive vector in `vectors.json` (canonical forms, signing inputs, signatures, digests, and evaluation results), and rejects every entry of its `negative` list: entries with `check: "parse"` at parsing (section 1), entries with `check: "signature"` at signature verification (1.3, 4.1). Signers that follow RFC 8032 exactly reproduce signature bytes too;
+1. reproduces every positive vector in `vectors.json` (canonical forms, signing inputs, signatures, digests, and evaluation results), and rejects every entry of its `negative` list (each is the raw JSON text as received): entries with `check: "parse"` at parsing (section 1), entries with `check: "signature"` at signature verification (1.3, 4.1). Signers that follow RFC 8032 exactly reproduce signature bytes too;
 2. implements the evaluation order of 3.3 and the ledger rules of 3.5 exactly;
 3. follows the untrusted input rules of 1.7;
 4. for a signer: meets 3.6 and reports its isolation honestly;
@@ -519,7 +532,7 @@ A test network for checking implementations against each other without any real 
 - **Transfer:**
   1. Build `{ "type": "aezsim/transfer", "v": 1, "from", "to", "asset", "amount", "reference", "nonce" }`. `nonce` is the number of entries in `txs` before this transfer.
   2. Sign it with the wallet key (1.3).
-  3. The transaction id `tx` is the digest (1.4) of the signed transfer, **without** the `sha256:` prefix.
+  3. The transaction id `tx` is the digest (1.4) of the signed transfer, **without** the `sha256:` prefix: 64 lowercase hex characters.
   4. Reject the transfer if `reference` is not a digest or the balance is insufficient.
   5. Subtract from `from`, add to `to`, and record `txs[tx]` with the five listed fields only.
 - **Confirm / look up:** read `txs` directly. A missing entry is final. If several transfers match a lookup, any one may be returned.
@@ -537,8 +550,9 @@ A test network for checking implementations against each other without any real 
 - `aezero/approval-request` and `aezero/funding-request` become `aezero/operator-request` with `kind` (`approval`, `funding`, `mandate`). The `mandate` kind is new.
 - `aezero/descriptor`, the trust-store document, the AEZERO HTTP 402 body, and the `AEZERO-Receipt` header are removed. Over HTTP, x402 v2 is the binding (section 7). Other channels carry the same documents (section 5).
 - Payer binding defines identified versus anonymous payments (4.2).
+- Strict Ed25519 verification: non-canonical and small-order keys and `R` are rejected (1.3). Numbers are checked on the JSON text (1.1).
 - Precision: times have no fractional seconds; validity windows are half-open; full-string patterns; Ed25519 and base64url strictness; an operational definition of an unresolved `pending` entry; approval reasons; the settlement margin; EVM primitives, canonical forms, and case rules (Appendix A).
 - Section 8: versions identified by digest, no owner of protocol names, extensions named without a registry.
 - The `payees` example no longer lists an identity key (only `payTo` values are compared).
 
-Documents, digests, and signatures of identity, policy, intent, approval, request, and receipt are unchanged. Receipts with the new optional fields remain valid documents for older verifiers.
+The structure, digests and signatures of identity, policy, intent, approval, request and receipt are unchanged. Two rules change what is accepted: a time with fractional seconds is now invalid, and at exactly `expires` a mandate, approval or set of terms is now expired. Receipts with the new optional fields remain valid documents for older verifiers.

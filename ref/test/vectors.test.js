@@ -43,17 +43,18 @@ test('canonicalization rejects non-integers', () => {
   assert.throws(() => canonicalize({ a: undefined }));
 });
 
-test('negative vectors are rejected for the stated reason', () => {
-  assert.ok(vectors.negative.length >= 20);
+test('negative vectors are rejected at the stated check', () => {
+  assert.ok(vectors.negative.length >= 26);
   for (const n of vectors.negative) {
-    let parsed = null;
-    try { parsed = parse(n.type, n.text ?? n.doc); } catch { parsed = null; }
+    assert.equal(typeof n.text, 'string', n.name);
+    let raw = null;
+    try { ({ raw } = parse(n.type, n.text)); } catch { raw = null; }
     if (n.check === 'parse') {
-      assert.equal(parsed, null, n.name);
+      assert.equal(raw, null, n.name);
     } else {
-      assert.ok(parsed, `${n.name} parses`);
-      const signer = n.type === 'aezero/request' ? n.doc.payee : n.doc.payer;
-      const valid = signer !== undefined && n.doc.sig !== undefined && verifyDoc(n.doc, signer);
+      assert.ok(raw, `${n.name} parses`);
+      const signer = raw.type === 'aezero/receipt' ? raw.payer : raw.payee;
+      const valid = signer !== undefined && raw.sig !== undefined && verifyDoc(raw, signer);
       assert.equal(valid, false, n.name);
     }
   }

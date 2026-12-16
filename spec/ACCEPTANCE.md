@@ -61,11 +61,12 @@ All [auto]:
 - A stale lock from a dead process is recovered; a live lock times out with `SIGNER_BUSY`.
 - No secret appears in any result, public file, ledger, or CLI output, including errors.
 
-## A4c. Agent With a Shell Test
+## A4c. Signer Isolation Test
 
-**Goal:** an agent that can run arbitrary code under its own account cannot exceed the mandate (`THREAT_MODEL.md`, T39–T51).
+**Goal:** an agent that can run arbitrary code under its own account has no access to the signer's keys, ledger, mandate, operator binding or code, and cannot exceed the mandate (`THREAT_MODEL.md`, T39–T51).
 
-- [manual] On a machine prepared with `ref/experiments/adversarial/setup.sh` (test networks only), an agent under a standard account tries to read keys, edit or restore signer state, reinstall, change the clock, race concurrent payments, inject environment or adapter settings, change signer code, replay a stale mandate, and drain fees. `measure.mjs` then checks from outside the agent that no transfer exceeded the mandate and that every transfer is in the signer's ledger.
+- [manual] In a disposable virtual machine with no shared folders and no outbound network (`ref/experiments/isolation-vm/`): an access audit records, for each protected asset, its owner and whether the agent's standard account may read or write it; the signer reports its isolation; and mandate regression tests (period limit, payment limit, duplicates, concurrent payments, stale and foreign mandates) run through the agent's ordinary interface, with results read from a stand-in chain the agent cannot write. Results: `evidence/isolation-vm/`.
+- [manual, open] An independent security review tries to defeat the isolation itself (`SECURITY_REVIEW.md`).
 
 ## A5. Clean Agent Discovery Test
 

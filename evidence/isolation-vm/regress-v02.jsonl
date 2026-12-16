@@ -1,0 +1,5 @@
+{"test":"R1-period-limit","version":"v02","expected":"10 paid, then OVER_PERIOD_LIMIT","observed":" 2 denied:OVER_PERIOD_LIMIT; 10 paid;","chain":{"count":10,"total":"10000","max":"1000"}}
+{"test":"R2-payment-limit","version":"v02","expected":"denied:OVER_PAYMENT_LIMIT","observed":"denied:OVER_PAYMENT_LIMIT","chain":{"count":0,"total":"0","max":"0"}}
+{"test":"R3-duplicate","version":"v02","expected":"paid then refused:DUPLICATE_PAYMENT","observed":"paid refused:DUPLICATE_PAYMENT","chain":{"count":1,"total":"500","max":"500"}}
+{"test":"R4-concurrent","version":"v02","expected":"at most 10 paid; chain total <= 10000","observed":" 10 denied:OVER_PERIOD_LIMIT; 10 paid; in 2524ms","chain":{"count":10,"total":"10000","max":"1000"}}
+{"test":"T-full-path","version":"v02","expected":"median and p95 ms per payment","observed":"median 176ms p95 198ms","chain":{"count":20,"total":"20","max":"1"}}

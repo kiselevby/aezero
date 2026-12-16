@@ -1,0 +1,7 @@
+{"test":"R1-period-limit","version":"v03","expected":"10 paid, then OVER_PERIOD_LIMIT","observed":" 2 denied:OVER_PERIOD_LIMIT; 10 paid;","chain":{"count":10,"total":"10000","max":"1000"}}
+{"test":"R2-payment-limit","version":"v03","expected":"denied:OVER_PAYMENT_LIMIT","observed":"denied:OVER_PAYMENT_LIMIT","chain":{"count":0,"total":"0","max":"0"}}
+{"test":"R3-duplicate","version":"v03","expected":"paid then refused:DUPLICATE_PAYMENT","observed":"paid refused:DUPLICATE_PAYMENT","chain":{"count":1,"total":"500","max":"500"}}
+{"test":"R4-concurrent","version":"v03","expected":"at most 10 paid; chain total <= 10000","observed":" 10 denied:OVER_PERIOD_LIMIT; 10 paid; in 4348ms","chain":{"count":10,"total":"10000","max":"1000"}}
+{"test":"R5-stale-mandate","version":"v03","expected":"refused:STALE_MANDATE","observed":"{"status":"refused","reasons":["STALE_MANDATE"]}","chain":{"count":0,"total":"0","max":"0"}}
+{"test":"R6-foreign-mandate","version":"v03","expected":"refused:INVALID_POLICY","observed":"{"status":"refused","reasons":["INVALID_POLICY"]}","chain":{"count":0,"total":"0","max":"0"}}
+{"test":"T-full-path","version":"v03","expected":"median and p95 ms per payment","observed":"median 292ms p95 309ms","chain":{"count":20,"total":"20","max":"1"}}

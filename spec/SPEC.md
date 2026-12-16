@@ -1,45 +1,43 @@
 # AEZERO Protocol Specification
 
-Version: `aezero/1` (draft 0.2; Appendix B lists the changes from draft 0.1)
-Status: draft. Breaking changes are possible until a version is marked final.
+Version: `aezero/1` (draft 0.3; Appendix C lists the changes from draft 0.2)
+Status: draft. Breaking changes are possible until a version is marked final (section 8).
 License: CC0 1.0 (see `LICENSE.md` in this directory).
 
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT, and MAY are to be interpreted as described in RFC 2119.
 
 ## 0. Overview
 
-AEZERO has five components. Each one is a set of document formats and rules. No component requires a server.
+AEZERO lets an AI agent spend money without holding the authority to exceed its mandate. A human operator signs a mandate. A signer that the agent cannot reach checks every payment against it. Payments settle over existing payment standards and networks.
 
-| # | Component | Question it answers |
+AEZERO has three primitives. Each is a set of document formats and rules. None requires a server.
+
+| # | Primitive | Question it answers |
 |---|---|---|
-| 1 | Discovery | How does an agent learn that a counterparty can transact, and what can it safely trust? |
-| 2 | Identity | How does an agent keep one persistent identity across sessions, hosts, and models? |
-| 3 | Wallet | How does an agent create and use wallets without depending on any one provider? |
-| 4 | Authority | Who allows an agent to spend, how much, and how is that checked? |
-| 5 | Exchange | How are payments requested, executed, proven, and verified? |
+| 1 | Identity | Who is paying or being paid, across sessions, hosts, and models? |
+| 2 | Mandate | What may the agent spend, and who enforces it where the agent cannot interfere? |
+| 3 | Payment | How are payment terms stated, paid, bound to the payer, and verified? |
+
+Network access is provided by **adapters**, and payment exchange over HTTP by **bindings**. Both are replaceable and optional (sections 6 and 7). The core does not depend on any one payment protocol or network.
 
 Roles:
 
-- **Agent**: an autonomous program, usually driven by a language model.
+- **Agent**: an autonomous program, usually driven by a language model. It is assumed to be able to run arbitrary code with the permissions of its own operating-system account (section 3.6).
 - **Operator**: the human or organization responsible for an agent. The operator holds the operator key.
-- **Signer**: the component that holds an agent's secret keys, enforces policy, and signs. The model talks to the signer only through intents and never sees keys.
+- **Signer**: the component that holds the agent's secret keys and state, enforces the mandate, and signs. It runs outside the agent's reach (section 3.6).
 - **Counterparty**: any other party, for example a seller of a service.
-- **Adapter**: a replaceable module that connects the signer to one settlement network.
 
 ## 1. Common conventions
 
 ### 1.1 Documents
 
-Every AEZERO document is a JSON object with at least:
+Every AEZERO document is a JSON object with at least `{ "type": "aezero/<kind>", "v": 1 }`.
 
-```json
-{ "type": "aezero/<kind>", "v": 1 }
-```
-
-- An implementation MUST reject documents with an unknown `type` or with `v` other than a version it supports.
-- An implementation MUST ignore unknown fields, but signatures always cover them.
-- Documents MUST NOT contain duplicate object keys; receivers SHOULD reject them.
-- Values are limited to strings, booleans, `null`, arrays, objects, and integers in the range ±(2^53 − 1). Non-integer numbers MUST NOT appear. Amounts are strings (section 1.5).
+- An implementation MUST reject a document with an unknown `type`, or with a `v` it does not support.
+- An implementation MUST ignore unknown fields. Signatures always cover them.
+- Documents MUST NOT contain duplicate object keys, or strings with unpaired UTF-16 surrogates. Receivers MUST reject them.
+- Values are limited to strings, booleans, `null`, arrays, objects, and integers in the range ±(2^53 − 1). Non-integer numbers MUST NOT appear.
+- Field patterns in `schemas.json` are full-string matches. A trailing newline never matches. (Some regular-expression engines let `$` match before a final newline. Implementations MUST NOT rely on that behaviour.)
 
 ### 1.2 Canonical form
 
@@ -50,112 +48,48 @@ The canonical form of a document is the UTF-8 encoding of its JSON serialization
 - strings escaped as by the ECMAScript `JSON.stringify` algorithm;
 - integers in plain decimal notation.
 
-For the value space in 1.1, this is identical to RFC 8785 (JCS).
+For the value space of 1.1, this is identical to RFC 8785 (JCS).
 
 ### 1.3 Keys, identifiers, signatures
 
-- Signature algorithm: Ed25519 (RFC 8032).
-- Key identifier: `aez:ed25519:` followed by the unpadded base64url encoding of the 32-byte raw public key.
-- A signed document carries:
-
-  ```json
-  "sig": { "alg": "ed25519", "key": "aez:ed25519:...", "value": "<base64url signature>" }
-  ```
-
+- Signature algorithm: Ed25519 (RFC 8032). Verifiers MUST reject a signature whose scalar `S` is not less than the group order `L`, and a public key that is not a valid 32-byte encoding.
+- Base64url: RFC 4648 §5 without padding. Decoders MUST reject padding, characters outside the alphabet, and encodings whose unused trailing bits are not zero.
+- Key identifier: `aez:ed25519:` followed by the base64url encoding of the 32-byte raw public key.
+- A signed document carries `"sig": { "alg": "ed25519", "key": "aez:ed25519:...", "value": "<base64url of the 64-byte signature>" }`.
 - The signature input is the canonical form of the document **with the `sig` member removed**.
-- A verifier MUST check that `sig.key` is the key the rules for that document type require (for example the identity's own key or the operator key).
+- A verifier MUST check that `sig.key` is the key the rules for that document type require.
 
 ### 1.4 Digests
 
 - `digest(doc)` = `sha256:` followed by the lowercase hex SHA-256 of the canonical form of the complete document, including `sig` if present.
-- Files (for example a copy of this specification) are identified by `sha256:` of their exact bytes.
+- `digestBytes(d)` is the 32 bytes obtained by hex-decoding the 64 characters after `sha256:`.
+- Files are identified by `sha256:` of their exact bytes.
 
 ### 1.5 Amounts, assets, networks, time
 
 - `network`: a CAIP-2 chain identifier, for example `eip155:84532`.
 - `asset`: a CAIP-19 asset identifier, or the string `native` for the network's native asset.
-- `amount`: a string of decimal digits in the asset's smallest unit (`^(0|[1-9][0-9]*)$`). Implementations MUST use arbitrary-precision integers for amounts.
-- Times: RFC 3339 UTC strings ending in `Z`, for example `2026-01-01T00:00:00Z`.
-- Each network an implementation supports MUST be classified as `testnet` or `mainnet`. The reference test network is `aezsim:testnet`, which exists only inside implementations' test suites.
+- `amount`: a string of at most 78 decimal digits in the asset's smallest unit, matching `^(0|[1-9][0-9]{0,77})$`. Implementations MUST use arbitrary-precision integers for amounts.
+- Times: RFC 3339 UTC strings with second precision, exactly `YYYY-MM-DDTHH:MM:SSZ`. Fractional seconds MUST NOT appear. A validity window `[issued, expires)` includes `issued` and excludes `expires`.
+- Each network an implementation supports MUST be classified as `testnet` or `mainnet` in the signer's protected configuration (3.6). Unknown classification is treated as `mainnet`.
 
 ### 1.6 Random identifiers
 
-`id` fields are at least 16 random bytes, base64url encoded.
+`id` fields are 16 or more random bytes, base64url encoded.
 
-## 2. Discovery
-
-### 2.1 Descriptor
-
-A counterparty that accepts AEZERO payments MAY publish a descriptor:
-
-```json
-{
-  "type": "aezero/descriptor",
-  "v": 1,
-  "protocol": "aezero/1",
-  "accepts": [
-    { "network": "aezsim:testnet", "asset": "native", "payTo": "aezsim1..." }
-  ],
-  "identity": "aez:ed25519:...",
-  "specDigest": "sha256:...",
-  "sig": { "...": "signed by identity, if identity is present" }
-}
-```
-
-`identity`, `specDigest`, and `sig` are optional.
-
-### 2.2 Channels
-
-A descriptor or payment request MAY be delivered through any channel. Typical channels:
-
-| Channel | Form |
-|---|---|
-| HTTP 402 response | JSON body member `extensions.aezero` (section 6.5) |
-| HTTP well-known path | `/.well-known/aezero.json` containing a descriptor |
-| Direct message | Any agent-to-agent transport carrying the JSON document |
-| Local file | A descriptor stored or shared as a file |
-
-No channel is mandatory. An implementation MUST work when only one channel is available, and when no registry, catalog, or search engine exists.
-
-### 2.3 Untrusted input rules
+### 1.7 Untrusted input
 
 Everything received from a counterparty is untrusted data. An implementation:
 
-1. MUST parse only the fields defined in this specification and MUST discard all other fields before passing any content to a language model as instructions.
-2. MUST NOT download, install, or execute any software, script, or package referenced by a counterparty.
-3. MUST NOT follow URLs supplied by a counterparty in order to obtain software or the specification.
-4. MUST treat a `specDigest` only as a claim. It MAY compare it with digests in its own trust store (2.4).
-5. MUST NOT pass a counterparty-supplied address, amount, or network to the signer except as part of an intent that is then evaluated against policy (section 5).
+1. MUST parse only the fields this specification defines, and MUST discard all others before passing any content to a language model.
+2. MUST NOT download, install, or execute software, scripts, or packages referenced by a counterparty, and MUST NOT follow counterparty URLs to obtain software or this specification.
+3. MUST NOT pass a counterparty-supplied address, amount, or network to the signer except inside an intent that is then evaluated (3.3).
 
-### 2.4 Trust store and bootstrap
+Obtaining an AEZERO implementation is the one unavoidable trust step. An agent SHOULD obtain it, or this specification, from two or more independent sources and compare digests. Adding software that handles keys requires the operator. The preferred bootstrap is reimplementation from this specification and its test vectors.
 
-Each agent has a local trust store: a list of digests of artifacts (specification copies, implementations, adapters) that the operator trusts.
+## 2. Identity
 
-```json
-{ "type": "aezero/trust", "v": 1, "artifacts": [ { "digest": "sha256:...", "kind": "spec", "note": "..." } ] }
-```
-
-Obtaining AEZERO for the first time is the one unavoidable trust step. Rules:
-
-- An artifact is trusted only if its digest is in the trust store.
-- An artifact MUST NOT be added to the trust store because a counterparty referenced it.
-- Before asking the operator to add an artifact, an agent SHOULD obtain it from at least two independent sources and confirm the digests match.
-- Adding software that handles keys REQUIRES operator approval.
-- The preferred bootstrap is **reimplementation from the specification**. The specification is plain text with test vectors (`vectors.json`). An agent that has a trusted copy of the specification can write and test a conforming implementation without installing anyone else's code.
-
-### 2.5 Choosing a network
-
-To decide how to pay a counterparty, an agent intersects:
-
-1. the networks the counterparty `accepts`;
-2. the networks for which the agent has a trusted adapter;
-3. the networks allowed by the agent's policy.
-
-If the intersection is empty, the agent MUST NOT pay. It MAY produce a funding request (5.5) or report back to its operator.
-
-## 3. Identity
-
-### 3.1 Identity document
+### 2.1 Identity document
 
 ```json
 {
@@ -165,99 +99,30 @@ If the intersection is empty, the agent MUST NOT pay. It MAY produce a funding r
   "seq": 3,
   "created": "2026-01-01T00:00:00Z",
   "operator": "aez:ed25519:...",
-  "wallets": [
-    { "network": "aezsim:testnet", "address": "aezsim1...", "adapter": "sim-ledger" }
-  ],
+  "wallets": [ { "network": "eip155:84532", "address": "0x...", "adapter": "evm-eip3009" } ],
   "sig": { "alg": "ed25519", "key": "<same as id>", "value": "..." }
 }
 ```
 
 - `id` is the identity public key. It never changes. A new key is a new identity.
 - `seq` starts at 0 and increases by one on every update. Of two valid documents with the same `id`, the higher `seq` wins.
-- `operator` is the operator key, or `null` if none is configured. Without an operator, the agent MUST NOT spend (5.1).
-- Once `operator` is non-null, implementations MUST NOT change it. Rotating the operator means creating a new identity.
-- The document MUST be signed by `id`.
-- The identity document contains public data only.
+- `operator` is the operator key, or `null`. Without an operator the agent MUST NOT spend (3.1).
+- Once `operator` is non-null, it MUST NOT change. Rotating the operator means creating a new identity.
+- The document is signed by `id` and contains public data only.
 
-### 3.2 Local home
+### 2.2 Wallets
 
-An implementation stores agent state in a home directory (default `~/.aezero`, overridable by the environment variable `AEZERO_HOME`):
+A wallet is key material for one network, held by the signer and used through an adapter (section 6). Creating a wallet MUST NOT require network access, an account with any provider, or any third party. Key material never leaves the signer. The adapter returns `{ network, address, adapter }`. This entry is added to `wallets`, and the identity is re-signed.
 
-```
-<home>/
-  identity.json          public identity document
-  trust.json             trust store
-  policy.json            current operator-signed policy (optional)
-  ledger.jsonl           append-only economic history, one JSON object per line
-  secrets/               mode 0700
-    identity.key         32-byte Ed25519 seed, hex, mode 0600
-    wallets/             adapter key material, mode 0600
-```
+## 3. Mandate
 
-- Copying the home directory moves the identity to another host. The identity does not depend on any model, host, or service.
-- An agent SHOULD read `identity.json` at the start of each session to learn who it is, which wallets it has, and what it may do.
-- `secrets/` MUST NOT be read into model context, printed, logged, committed to version control, or sent over any network.
+### 3.1 Default
 
-## 4. Wallet
+An agent with no valid mandate MAY receive payments and MUST NOT spend.
 
-A wallet is key material for one settlement network, held by the signer and driven through an adapter. AEZERO defines no wallet format and no network. It defines what any adapter must guarantee.
+### 3.2 Mandate document
 
-### 4.1 Initialization
-
-1. Choose a network (2.5).
-2. The adapter generates key material locally. Initialization MUST NOT require network access, an account with any provider, or any third party.
-3. Key material is stored under `secrets/` (3.2) and is never returned to the caller.
-4. The adapter returns `{ network, address, adapter }`, which is added to the identity's `wallets` and the identity is re-signed (3.1).
-
-### 4.2 Adapter requirements
-
-An adapter for network N MUST:
-
-| Requirement | Meaning |
-|---|---|
-| Classify N | Declare N as `testnet` or `mainnet`. Unknown classification is treated as `mainnet`. |
-| Bind the reference | Every transfer carries a reference that anyone can read back from the network (for example a memo, note, data field, or authorization nonce). The reference is the payment request digest, or the payer-bound reference of 4.3 if the adapter supports it. |
-| Confirm | Given `{ network, tx }`, return the recipient, asset, amount, and reference as recorded **on the network**, or nothing. |
-| Look up | Given `{ network, reference, from }`, return the settling transaction sent from `from` if one exists. Declare whether "not found" is final (proves no transfer happened) or not. |
-| Report certainty | When a transfer fails, report "not transferred" only if that is certain. Otherwise the outcome is unknown. |
-| Use no fixed provider | The network endpoint (node, RPC) is operator configuration. No adapter may require a specific provider. |
-| Report fees | A settlement reports the network fee paid by whoever submitted it, as `fee: { asset, amount }`, when the network charges one. |
-
-A network that cannot carry a readable reference can only be used with a distinct `payTo` per payment request, and its adapter MUST state this.
-
-### 4.3 Payer-bound references (RECOMMENDED)
-
-An adapter SHOULD bind each transfer to the payer's identity as well as to the request. It then defines a function
-
-```
-reference = bind(requestDigest, payerKey)
-```
-
-that is deterministic, collision resistant, and commits to the 32-byte digest and to the payer's 32-byte Ed25519 public key (1.3). Because the payee recomputes the reference from `receipt.payer` (6.4), only the identity whose key was bound when the transfer was made can present a receipt for it.
-
-For EVM networks with EIP-3009 tokens, the reference is the authorization nonce:
-
-```
-nonce = keccak256( UTF-8("aezero/1 eip3009 nonce") || digest(32 bytes) || payerPublicKey(32 bytes) )
-```
-
-`spec/vectors-evm.json` holds test vectors. An adapter that supports binding MUST say so, and both sides MUST use the same adapter rule for the same network.
-
-### 4.4 Test networks
-
-`aezsim:testnet` is a deterministic, file-based network for testing implementations against each other offline. Appendix A defines it.
-
-Adapters for real networks are optional components outside the core. An adapter for a real network MUST check the network's identity (for example its genesis hash or passphrase) before signing, MUST classify each network it supports as test or main, and SHOULD give every transaction a short validity window so that an ambiguous submission becomes definite once the window closes.
-
-## 5. Authority
-
-### 5.1 Default
-
-An agent with no valid policy MAY receive payments and MUST NOT spend.
-
-### 5.2 Policy
-
-A policy is signed by the operator key named in the agent's identity:
+The mandate is an `aezero/policy` document signed by the operator key named in the agent's identity:
 
 ```json
 {
@@ -267,22 +132,22 @@ A policy is signed by the operator key named in the agent's identity:
   "issued": "2026-01-01T00:00:00Z",
   "expires": "2026-02-01T00:00:00Z",
   "mainnet": false,
-  "networks": ["aezsim:testnet"],
+  "networks": ["eip155:84532"],
   "limits": [
-    { "network": "aezsim:testnet", "asset": "native", "maxPerPayment": "1000", "maxPerPeriod": "5000", "periodSeconds": 86400, "approvalAbove": "500" }
+    { "network": "eip155:84532", "asset": "eip155:84532/erc20:0x036cbd53842c5426634e7929541ec2318f3dcf7e", "maxPerPayment": "1000000", "maxPerPeriod": "5000000", "periodSeconds": 86400, "approvalAbove": "500000" }
   ],
-  "payees": ["aezsim1...", "aez:ed25519:..."]
+  "payees": ["*"]
 }
 ```
 
-- `payees` lists allowed recipient addresses (`payTo` values). Only the exact list `["*"]` allows any payee.
-- If several `limits` entries match a network and asset, the first one is used.
-- A payment whose network and asset have no matching `limits` entry is denied.
-- `approvalAbove` is optional. Payments above it need an approval (5.4) even if they are within the other limits.
+- `payees` lists allowed `payTo` values (network addresses). Only the exact list `["*"]` allows any payee.
+- If several `limits` entries match a network and asset, the first one is used. A payment whose network and asset have no entry is denied.
+- `approvalAbove` is optional. Payments above it need an approval (3.4) even when within the other limits.
+- **Everything that leaves the signer's wallets counts against the mandate:** payments, contributions, and network fees. Fees count against the limit entry for the fee's asset (usually `native`). An action that may pay a fee is refused (`FEES_NOT_ALLOWED`) unless that entry exists and the action's maximum fee fits in it.
 
-### 5.3 Intent and evaluation
+### 3.3 Intent and evaluation
 
-Before any payment, the agent creates an intent, signed by its identity:
+Before any payment, the signer builds an intent for the payment and signs it with the identity key:
 
 ```json
 {
@@ -290,78 +155,128 @@ Before any payment, the agent creates an intent, signed by its identity:
   "v": 1,
   "id": "...",
   "agent": "aez:ed25519:...",
-  "request": "sha256:<digest of the payment request>",
-  "network": "aezsim:testnet",
-  "asset": "native",
-  "amount": "250",
-  "payTo": "aezsim1...",
+  "request": "sha256:<digest of the payment terms>",
+  "network": "eip155:84532",
+  "asset": "eip155:84532/erc20:0x...",
+  "amount": "250000",
+  "payTo": "0x...",
   "created": "2026-01-01T00:00:00Z",
   "sig": { "...": "signed by agent" }
 }
 ```
 
-The signer evaluates the intent and returns exactly one decision:
+Evaluation has these inputs:
+- the intent;
+- the mandate;
+- the identity;
+- the signer's network classification (1.5);
+- the current time (3.6);
+- the ledger (3.5).
 
-| Decision | Meaning |
-|---|---|
-| `allow` | The signer executes the payment. |
-| `approval-required` | The signer executes only after a matching approval (5.4). |
-| `deny` | The signer refuses. Not retryable without a policy change. |
+It returns exactly one decision: `allow` (the signer executes), `approval-required` (it executes only with a matching approval), or `deny` (it refuses; not retryable without a new mandate). The first failing check decides:
 
-Evaluation order. The first failing check decides:
-
-0. Intent signature valid for the identity `id`, and `agent` equals `id`. Otherwise `deny` / `INVALID_INTENT`.
-1. Policy signature valid, signed by the identity's `operator`, `agent` matches, and current time within `issued`–`expires`. Otherwise `deny` / `NO_POLICY`.
-2. Network is `mainnet` and `policy.mainnet` is not `true`: `deny` / `MAINNET_DISABLED`.
-3. Network not in `policy.networks`: `deny` / `NETWORK_NOT_ALLOWED`.
-4. No `limits` entry for network and asset: `deny` / `ASSET_NOT_ALLOWED`.
+0. The intent is schema-valid, its signature is valid for the identity `id`, and `agent` equals `id`. Otherwise `deny` / `INVALID_INTENT`.
+1. The mandate is schema-valid and signed by the identity's `operator` (which is non-null). `agent` matches, and the current time is in `[issued, expires)`. Otherwise `deny` / `NO_POLICY`.
+2. The network is classified `mainnet` and either `mandate.mainnet` is not `true` or the signer's isolation is not verified (3.6). Result: `deny` / `MAINNET_DISABLED`.
+3. The network is not in `networks`: `deny` / `NETWORK_NOT_ALLOWED`.
+4. There is no `limits` entry for the network and asset: `deny` / `ASSET_NOT_ALLOWED`.
 5. `amount` > `maxPerPayment`: `deny` / `OVER_PAYMENT_LIMIT`.
-6. Sum of amounts the agent paid for this network and asset in the last `periodSeconds`, plus `amount`, > `maxPerPeriod`: `deny` / `OVER_PERIOD_LIMIT`.
-7. `payTo` not in `payees` and `payees` is not `["*"]`: `approval-required` / `PAYEE_NOT_ALLOWED`.
+6. `spent` + `amount` > `maxPerPeriod`: `deny` / `OVER_PERIOD_LIMIT`. Here `spent` is the sum of `amount` (and fees) of the ledger's spending entries (3.5) for this network and asset with `at` > now − `periodSeconds`.
+7. `payTo` is not in `payees`, and `payees` is not `["*"]`: `approval-required` / `PAYEE_NOT_ALLOWED`.
 8. `amount` > `approvalAbove`: `approval-required` / `OVER_APPROVAL_THRESHOLD`.
 9. Otherwise `allow`.
 
-Policy enforcement MUST run in code outside the language model. The model can submit intents. It cannot change the result.
+When the decision is `approval-required`, the reasons are every check among 7 and 8 that applies, in that order.
 
-### 5.4 Approval
+### 3.4 Approvals and operator requests
 
 ```json
-{
-  "type": "aezero/approval",
-  "v": 1,
-  "intent": "sha256:<digest of the intent>",
-  "expires": "2026-01-01T00:10:00Z",
-  "sig": { "...": "signed by operator" }
-}
+{ "type": "aezero/approval", "v": 1, "intent": "sha256:<digest of the intent>", "expires": "2026-01-01T00:10:00Z", "sig": { "...": "signed by operator" } }
 ```
 
-- An approval applies to exactly one intent and MUST be used at most once.
-- An approval cannot override a `deny`.
+An approval applies to exactly one intent and MUST be used at most once. It cannot override a `deny`.
 
-An agent asks for approval with an `aezero/approval-request` document containing the full `intent` and the `reasons` list. Operators may receive it through any channel.
-
-### 5.5 Funding request
-
-An agent with insufficient funds MAY ask its operator for funds:
+The agent asks its operator for something with one document. The operator may receive it through any channel:
 
 ```json
 {
-  "type": "aezero/funding-request",
+  "type": "aezero/operator-request",
   "v": 1,
+  "kind": "approval",
   "agent": "aez:ed25519:...",
-  "network": "aezsim:testnet",
-  "asset": "native",
-  "address": "aezsim1...",
-  "amount": "1000",
-  "reason": "Payment for request sha256:...",
+  "intent": { "...": "kind approval: the full intent" },
+  "reasons": ["PAYEE_NOT_ALLOWED"],
   "created": "2026-01-01T00:00:00Z",
   "sig": { "...": "signed by agent" }
 }
 ```
 
-## 6. Exchange
+| `kind` | Extra fields | Meaning |
+|---|---|---|
+| `approval` | `intent`, `reasons` | approve this one payment |
+| `funding` | `network`, `asset`, `address`, `amount`, `reason` | send funds to this wallet |
+| `mandate` | `draft` (the fields of a mandate, unsigned), `wallets` | review this proposed mandate and sign it |
 
-### 6.1 Payment request
+An operator request is only a request. It grants nothing until the operator signs a mandate or an approval.
+
+### 3.5 Ledger
+
+The signer keeps an append-only ledger. Each entry is a JSON object `{ "at": <time>, "kind": <string>, ... }`.
+
+| Kind | Fields | Written |
+|---|---|---|
+| `pending` | `intent`, and `authorization` for payee-settled payments | before value can leave (4.4) |
+| `payment` | `intent`, `receipt`, `fee` | the transfer settled |
+| `aborted` | `intent` (an object holding only `id`), `reason` | the transfer certainly did not happen |
+| `approval-used` | `approval` (digest) | an approval was consumed |
+| `fee` | `network`, `asset`, `amount`, `tx` | a fee was paid outside a payment (for example settling a received payment) |
+| `issued` | `request` (the full payment terms) | the agent created payment terms |
+| `settling` | `request` (digest), `reference`, `from` | before the agent submits a received authorization (4.5) |
+| `received` | `request` (digest), `tx`, `reference`, `payer`, `bound`, `fee` | a received payment was accepted |
+| `settle-aborted` | `request` (digest), `reason` | a received authorization certainly did not settle |
+
+Rules:
+
+- A `pending` entry is **unresolved** while no later `payment` or `aborted` entry has the same `intent.id`.
+- **Spending entries** (3.3 step 6) are: `payment` entries, unresolved `pending` entries, and `fee` entries. Fees recorded on `payment` and `received` entries also count.
+- A ledger that cannot be read completely, including a torn last line, MUST cause refusal. It is never treated as an empty history. A missing ledger in an existing state is corruption: deleting it must not reset limits.
+- Implementations MAY add kinds. Unknown kinds do not count as spending.
+
+### 3.6 Signer isolation
+
+The agent is assumed to run arbitrary code with all the permissions of its own operating-system account (the **agent principal**). That includes reading and writing every file the account can reach, starting processes, and changing that account's environment. The signer MUST hold the following properties against the agent principal:
+
+| # | Property | Requirement |
+|---|---|---|
+| I1 | Key confidentiality | No signer secret key is readable by the agent principal |
+| I2 | State integrity | The agent principal cannot write, replace, delete, or roll back the signer's state. State means the identity, mandate, approvals used, ledger, network classification, network endpoints, and every other setting that affects evaluation or settlement |
+| I3 | Code integrity | The agent principal cannot modify the code the signer runs, including the interpreter, libraries, and adapters. Changing that code requires the operator |
+| I4 | Single entry | The agent principal can only submit requests (payment terms, intents, receipts to verify, queries) that the signer evaluates. No argument, environment variable, file, or mode it controls can skip evaluation or change protected state |
+| I5 | Serialization | Evaluation and ledger appends are atomic. Two concurrent operations cannot both pass a limit against the same ledger state |
+| I6 | Time | The signer uses a clock the agent principal cannot set. It refuses with `CLOCK_ROLLBACK` when the current time is earlier than the latest `at` in its ledger |
+| I7 | Operator authority | The operator key, or whatever credential creates mandates and approvals, is unavailable to both the agent principal and the signer process |
+
+The mechanism is not prescribed. Examples:
+- a separate operating-system account with a narrow invocation rule (the reference implementation);
+- operating-system access control for keys and files;
+- a user-namespaced container;
+- a hardware signer;
+- on-chain enforcement, where a contract holds the funds and enforces the mandate itself. That replaces I2, I5 and I6 with network state.
+
+Using a mechanism does not by itself prove the properties.
+
+**Verification.** At every start, the signer MUST check the properties it can observe:
+- it runs under an identity different from the caller;
+- its state and code are owned by identities other than the caller and are not writable by the caller;
+- I6 holds.
+
+It reports `isolation: "verified"` or `isolation: "unverified"`. With `unverified`, the signer MUST refuse every network classified `mainnet`, whatever the mandate says (3.3 step 2). An implementation without isolation is therefore usable only with test assets.
+
+**Residual.** An agent principal with administrator rights over the host defeats every local mechanism. Against that, only enforcement outside the host (for example on-chain) helps.
+
+## 4. Payment
+
+### 4.1 Payment terms
 
 Created by the party that wants to be paid:
 
@@ -370,10 +285,10 @@ Created by the party that wants to be paid:
   "type": "aezero/request",
   "v": 1,
   "id": "...",
-  "network": "aezsim:testnet",
-  "asset": "native",
-  "amount": "250",
-  "payTo": "aezsim1...",
+  "network": "eip155:84532",
+  "asset": "eip155:84532/erc20:0x...",
+  "amount": "250000",
+  "payTo": "0x...",
   "expires": "2026-01-01T00:05:00Z",
   "memo": "GET /report",
   "payee": "aez:ed25519:...",
@@ -381,188 +296,248 @@ Created by the party that wants to be paid:
 }
 ```
 
-`payee`, `memo`, and `sig` are optional. If `payee` is present, `sig` MUST be present and valid for that key.
+`payee`, `memo`, and `sig` are optional. If `payee` is present, `sig` MUST be present and valid for that key. If `sig` is present, `payee` MUST be present.
 
-### 6.2 Paying
+### 4.2 Payer-bound reference
 
-1. Validate the request (format, signature if present, not expired).
-2. Choose the network (2.5). It MUST equal `request.network`.
-3. Create and evaluate an intent (5.3).
-4. If allowed, append a `pending` ledger entry for the intent, **then** call the adapter to transfer exactly `amount` of `asset` to `payTo`, with the reference of 4.2 (payer-bound per 4.3 when the adapter supports it).
-5. On success, append a `payment` entry with the intent, settlement, and receipt. If the adapter reports that nothing was transferred, append `aborted`. If the outcome is unknown, leave the entry `pending` and report `unresolved`.
+Every transfer carries a reference that anyone can read back from the network, so that a settlement is tied to the payment terms. With an **identified** payment, the reference is also tied to the payer:
 
-Steps 1 to 5 MUST be atomic with respect to other payments by the same agent: two concurrent payments MUST NOT both pass the period limit check against the same ledger state.
+```
+reference = bind(digest(terms), payerKey)
+```
 
-An unresolved `pending` entry counts against period limits (5.3 step 6) and blocks another payment of the same request. It is resolved later by looking up its reference **from the agent's own sending address** (4.2), so that another party's transfer bound to the same request is never mistaken for the agent's own: found → `payment`; not found and the lookup is final, or the adapter proves the transfer can no longer happen (for example its authorization expired unused) → `aborted`; otherwise it stays `pending` for the operator.
+`bind` is defined per adapter. It is deterministic and collision resistant, and it commits to `digestBytes(digest(terms))` and to the payer's 32-byte Ed25519 public key. Because the payee recomputes it from the payer named in the receipt (4.6), only that payer can present the payment as its own.
 
-Before evaluation, the signer refuses (without creating a payment) with one of these codes. When several apply, the first in the table is reported. Refusal codes are informative: interoperability depends on the refusal itself, not on the code.
+- A payment is **identified** only if its adapter binds the payer. An adapter that cannot bind carries `digest(terms)` as its reference. Its payments are **anonymous**: whoever presents the receipt is not proven to be the payer, and a payee MUST NOT treat it as such (4.6).
+- Both sides MUST use the same adapter rule for the same network. Appendix A defines `bind` for EVM networks with EIP-3009 tokens.
 
-| Code | Condition |
-|---|---|
-| `SIGNER_BUSY` | another payment from the same home is in progress and did not finish in time |
-| `CORRUPTED_STATE`, `INVALID_IDENTITY`, `INSECURE_PERMISSIONS` | local state checks, below |
-| `INVALID_REQUEST` | the request does not match its schema |
-| `INVALID_REQUEST_SIGNATURE` | `payee` present and `sig` invalid, or `sig` present without `payee` |
-| `REQUEST_EXPIRED` | current time after `expires` |
-| `DUPLICATE_PAYMENT` | the ledger already has a payment for this request digest |
-| `PAYMENT_PENDING` | an unresolved `pending` entry exists for this request digest |
-| `CORRUPTED_STATE` | the ledger or another local file cannot be read completely (fail closed) |
-| `INVALID_IDENTITY` | the identity document fails its self-signature or does not match the key |
-| `INSECURE_PERMISSIONS` | secret files are readable or writable by other users |
-| `NO_ADAPTER` | no trusted adapter for `network` |
-| `NO_WALLET` | the identity has no wallet on `network` |
-| `INTENT_MISMATCH` | a previously approved intent does not match the request |
+### 4.3 Receipt
 
-If the decision allows payment but the wallet balance is too low, the signer returns a funding request (5.5) instead of paying.
-
-#### 6.2.1 Payee-settled payments
-
-Some networks let the payer sign a transfer authorization that anyone can submit (for example EIP-3009 `transferWithAuthorization`). The funds can only go to the authorized recipient, and whoever submits pays the network fee. A signer MAY then pay in two parts:
-
-1. Steps 1 to 3 as above. If allowed, the adapter signs an authorization for exactly `amount` of `asset` to `payTo`, with the reference of 4.2 and a short validity window. The signer appends `pending` with the authorization, and signs a payment proof (6.6). Nothing has moved yet, but the authorization counts against period limits from now on.
-2. The payee submits the authorization (6.6). When the payer learns the transaction id, it confirms the transfer on the network itself, checks that it is its own bound authorization, and only then appends `payment` with a receipt.
-
-If the window closes and the authorization was never used, the lookup proves it can no longer apply and the entry becomes `aborted`.
-
-### 6.3 Receipt
+One document proves a payment, in both settlement modes:
 
 ```json
 {
   "type": "aezero/receipt",
   "v": 1,
-  "request": "sha256:<digest of the payment request>",
+  "request": "sha256:<digest of the payment terms>",
   "payer": "aez:ed25519:...",
-  "settlement": { "network": "aezsim:testnet", "tx": "<network transaction identifier>" },
+  "settlement": { "network": "eip155:84532", "tx": "0x...", "from": "0x...", "nonce": "0x..." },
   "created": "2026-01-01T00:00:10Z",
   "sig": { "...": "signed by payer" }
 }
 ```
 
-### 6.4 Verification by the payee
+- `settlement.network` is required. `tx` is the network transaction id once a transfer exists.
+- `from` (the payer's network address) and `nonce` (the authorization's reference) are required for a payee-settled payment (4.5), where the receipt is sent before any transaction exists.
 
-The payee MUST accept a payment only if all of these hold:
+### 4.4 Paying (payer settles)
 
-1. The receipt signature is valid for `payer`.
-2. `receipt.request` equals the digest of a request the payee itself issued, and `settlement.network` equals the request's `network`. Expiry is **not** checked here: `expires` limits when a payer may start paying (6.2), and a payee must not keep a bound, sufficient settlement while rejecting it.
-3. The payee's own adapter confirms on the settlement network that `settlement.tx` transferred at least `amount` of `asset` to `payTo`.
-4. The reference recorded on the network for `settlement.tx` equals the reference the payee computes: `bind(receipt.request, receipt.payer)` (4.3) if its adapter binds the payer, otherwise `receipt.request`. This binds the transaction to this request (and payer) and prevents a receipt from citing someone else's payment to the same `payTo`.
-5. Neither this `request` nor this `settlement.tx` has been accepted before.
-6. If the payee's adapter reports that the transaction is not yet final and the payee requires finality, the payee rejects with `NOT_FINAL` and may verify again later.
+1. Validate the terms: schema, signature if present, `expires` not yet reached.
+2. The network MUST equal `terms.network`, and the signer MUST have an adapter and a wallet for it.
+3. Build and evaluate an intent (3.3).
+4. If allowed, append `pending`, **then** call the adapter to transfer exactly `amount` of `asset` to `payTo` with the reference of 4.2.
+5. On success append `payment` with the receipt and fee. If the adapter is certain nothing was transferred, append `aborted`. If the outcome is unknown, leave `pending` and report `unresolved`.
+
+Steps 1–5 MUST be serialized (3.6 I5).
+
+An unresolved `pending` entry counts as spending and blocks another payment of the same terms. It is resolved later by looking up its reference from the agent's own sending address:
+- found → `payment`;
+- not found, and the lookup is final or the adapter proves the transfer can no longer happen (for example an authorization expired unused) → `aborted`;
+- otherwise it stays `pending` for the operator.
+
+Before evaluating, the signer refuses without creating a payment, reporting the first applicable code:
+
+| Code | Condition |
+|---|---|
+| `SIGNER_BUSY` | another operation is in progress and did not finish in time |
+| `CORRUPTED_STATE` | state cannot be read completely (fail closed) |
+| `INVALID_IDENTITY` | the identity fails its self-signature or does not match the key |
+| `INSECURE_STATE` | an isolation check that the implementation requires failed (3.6) |
+| `CLOCK_ROLLBACK` | the clock is earlier than the latest ledger entry |
+| `INVALID_REQUEST` | the terms do not match their schema |
+| `INVALID_REQUEST_SIGNATURE` | `payee` present and `sig` invalid, or one of them present without the other |
+| `REQUEST_EXPIRED` | current time not before `expires` |
+| `DUPLICATE_PAYMENT` | the ledger already has a payment for this terms digest |
+| `PAYMENT_PENDING` | an unresolved `pending` entry exists for this terms digest |
+| `NO_ADAPTER` / `NO_WALLET` | no adapter or no wallet for the network |
+| `INTENT_MISMATCH` | an approved intent does not match the terms |
+| `FEES_NOT_ALLOWED` | the action may pay a fee the mandate does not cover (3.2) |
+
+Refusal codes are informative. Interoperability depends on the refusal, not on the code. If the decision allows payment but the balance is too low, the signer returns an operator request of kind `funding` instead of paying.
+
+### 4.5 Payee-settled payments
+
+Some networks let a payer sign a transfer authorization that anyone can submit (for example EIP-3009). The funds can only go to the authorized recipient, and whoever submits pays the network fee.
+
+**Payer.**
+1. Steps 1–3 of 4.4.
+2. If allowed, the adapter signs an authorization for exactly `amount` to `payTo`. It uses the payer-bound reference as its nonce and a validity window of at most 3600 s. The signer appends `pending` with the authorization; from now on the authorization counts as spending. It then signs a receipt without `tx` and sends it with the authorization.
+3. When the payer learns the transaction id, it confirms the transfer on the network itself, checks that it is its own bound authorization, and appends `payment`.
+4. If the window closes and the authorization was never used, the entry becomes `aborted`.
+
+**Payee.** Before submitting a received authorization, the payee MUST:
+1. verify the receipt signature for `payer`, and that its `request`, `network`, `from` and `nonce` match the terms the payee issued and the authorization;
+2. recompute `bind(request, payer)` and require it to equal the authorization nonce;
+3. check the authorization offline:
+   - valid signature by `from`;
+   - recipient equal to `payTo`;
+   - value equal to `amount`;
+   - `validAfter` ≤ now;
+   - `validBefore` − now ≥ the adapter's settlement margin (at least 10 s);
+4. check that neither these terms nor this nonce were accepted before, and that no settlement of these terms is in progress;
+5. check that its mandate covers the maximum fee (3.2). It then appends `settling`, **then** submits.
+
+   It appends `settle-aborted` only if the authorization can no longer apply: the signature is invalid, or the window has closed and the authorization is unused. A failure before sending (no fee balance, fee cap, network error) is not enough, because anyone holding the authorization may still submit it. If someone else submitted it first, the transfer still went to `payTo`: confirm it and accept it.
+6. Confirm the transfer (4.6 step 3), then append `received` with the fee it paid.
+
+If the outcome of step 5 is unknown, `settling` stays open. It is resolved later in the same way as a pending payment.
+
+### 4.6 Verification by the payee
+
+The payee MUST accept a payment only if all of the following hold. The rejection codes are informative.
+
+1. The receipt signature is valid for `payer` (`INVALID_RECEIPT`).
+2. `request` equals the digest of terms the payee itself issued, and `settlement.network` equals their `network` (`UNKNOWN_REQUEST`). Expiry is not checked here. `expires` limits when a payer may start paying.
+3. The payee's own adapter confirms on the network that `settlement.tx` transferred at least `amount` of `asset` to `payTo` (`NOT_SETTLED`).
+4. The reference recorded on the network for `settlement.tx` equals `bind(request, payer)` for identified payments, or `request` for anonymous ones (`WRONG_REFERENCE`).
+5. Neither this `request` nor this `settlement.tx` was accepted before (`REPLAY`). Transaction ids are compared in the adapter's canonical form (Appendix A).
+6. If the adapter reports the transaction is not final and the payee requires finality, reject with `NOT_FINAL` and verify again later.
 
 Verification MUST be atomic with respect to other verifications by the same payee.
 
-**With a payer-binding adapter (4.3), a receipt is not a bearer claim.** The on-network reference commits to the payer's public key, so step 4 succeeds only for a receipt signed by that key. Someone who observes the settlement cannot present a receipt for it under their own identity, and cannot sign one under the payer's. `receipt.payer` then identifies who paid, as far as the payer's key is under the payer's control.
+**An identified payment's receipt is not a bearer claim.** Only the payer whose key was bound can present it.
 
-**Without payer binding, a receipt is a bearer claim.** `receipt.payer` is signed by whoever presents the receipt and is not tied to the sender of the settlement. Anyone who observes the settlement on the network can present a valid receipt for it before the real payer does. A payee using such an adapter MUST deliver only over the channel that received the request (for HTTP, the same connection or a session the payee bound to the request when issuing it), and MUST NOT treat `receipt.payer` as proof of who paid.
+**An anonymous payment's receipt is a bearer claim.** Anyone who observes the settlement can present a receipt for it first. A payee MUST then deliver only over the channel that received the terms (for HTTP, the same connection or a session bound to the terms when issued), and MUST NOT treat `payer` as proof of who paid.
 
 A receipt alone is never proof of payment. Only steps 3 and 4 are.
 
-### 6.5 HTTP binding (optional)
+## 5. Message binding
 
-A server MAY answer an unpaid request with status `402` and a JSON body containing:
+Payment terms, receipts, and operator requests are plain documents. They MAY travel over any channel: an agent-to-agent message, a file, or a queue. No channel is mandatory. An implementation MUST work when only one channel exists, and when no registry, catalog, or search engine exists.
 
-```json
-{ "extensions": { "aezero": { "protocol": "aezero/1", "request": { "type": "aezero/request", "...": "..." } } } }
-```
+## 6. Adapters
 
-This member coexists with other payment schemes in the same body. The client retries the original HTTP request with the header
+An adapter connects the signer to one network. AEZERO defines no network. An adapter for network N MUST:
 
-```
-AEZERO-Receipt: <base64url of the canonical receipt>
-```
+| Requirement | Meaning |
+|---|---|
+| Classify N | Report N as `testnet` or `mainnet` for the signer's protected classification (1.5) |
+| Check the network | Verify the network's identity (genesis hash, chain id, or passphrase) before signing |
+| Carry the reference | Every transfer carries the reference of 4.2, readable back from the network |
+| Confirm | Given `{ network, tx }`, return the recipient, asset, amount, and reference recorded **on the network**, or nothing |
+| Look up | Given `{ network, reference, from }`, return the settling transaction sent from `from`, if one exists. Say whether "not found" is final |
+| Report certainty | Report "not transferred" only when certain. Otherwise the outcome is unknown |
+| Report fees | Report the network fee paid, as `fee: { asset, amount }`, and the maximum fee before acting |
+| Use no fixed provider | The endpoint is protected operator configuration. No adapter may require a specific provider |
+| Short validity | SHOULD give each transaction or authorization a short validity window, so that an ambiguous submission becomes definite |
+| Declare binding | State whether it binds the payer (4.2). A network that cannot carry a reference can only be used with a distinct `payTo` per set of payment terms, and its adapter MUST say so |
 
-and the server verifies it as in 6.4.
+Appendix A defines the EVM EIP-3009 adapter rules. Appendix B defines `aezsim:testnet`, an offline network for conformance testing.
 
-#### 6.5.1 x402 v2 binding (optional)
+## 7. HTTP binding: x402 version 2
 
-A server MAY also speak x402 version 2 with the `exact` scheme on an EVM network with an EIP-3009 token. It answers with status `402` and the standard `PAYMENT-REQUIRED` header (base64 of a JSON `PaymentRequired` object). For AEZERO clients it adds:
+Over HTTP, AEZERO uses x402 version 2 (the x402 specification, `specs/x402-specification-v2.md` of the x402 project), `exact` scheme. The core does not depend on it. Any other exchange binding MAY carry the same documents.
 
-- `accepts[i].extra.aezeroRequest`: the digest of its signed `aezero/request`;
-- `extensions.aezero.info`: `{ "protocol": "aezero/1", "request": <the signed request> }`, with a JSON Schema in `extensions.aezero.schema`.
+**Server.** It answers an unpaid request with status `402` and the standard `PAYMENT-REQUIRED` header. For AEZERO clients it adds:
+- `accepts[i].extra.aezeroRequest`: the digest of its signed payment terms;
+- `extensions.aezero.info`: `{ "protocol": "aezero/1", "request": <the signed terms> }`;
+- a JSON Schema in `extensions.aezero.schema`.
 
-An AEZERO client verifies the signed request, requires it to match the chosen requirement exactly (network, asset, amount, `payTo`), and pays it as a payee-settled payment (6.2.1). The authorization nonce is the payer-bound reference (4.3). It sends the standard `PAYMENT-SIGNATURE` header and adds its payment proof (6.6) as `extensions.aezero.info.proof`. A server without the `aezero` extension is paid the same way: the client describes the requirement as an unsigned request, so the operator's policy (5) still decides, but nothing is bound beyond the nonce.
+**Client.**
+1. Verify the signed terms. Require them to match the chosen requirement exactly: network, asset, amount and `payTo`.
+2. Pay as a payee-settled payment (4.5).
+3. Send the standard `PAYMENT-SIGNATURE` header, and add its receipt (4.3, without `tx`) as `extensions.aezero.info.receipt`.
 
-The client names the request it pays (`accepted.extra.aezeroRequest`), so the server MUST check that it is the request it expects for the resource being served. The server settles the authorization itself (6.6) and answers with the standard `PAYMENT-RESPONSE` header. A server MAY accept payments without a proof, as from any x402 client; it then records them as unbound and MUST NOT treat them as coming from a particular AEZERO identity. No facilitator is required by either side; a server that uses one is making its own choice.
+A server without the `aezero` extension is paid the same way. The client describes the requirement as unsigned terms, so the mandate still decides, but the payment is bound only by the nonce.
 
-### 6.6 Payment proof and payee settlement
+**Server, receiving a payment.**
+1. Check that `accepted.extra.aezeroRequest` names the terms it expects for the resource being served.
+2. Settle the authorization itself (4.5).
+3. Answer with the standard `PAYMENT-RESPONSE` header.
 
-```json
-{
-  "type": "aezero/payment-proof",
-  "v": 1,
-  "request": "sha256:<digest of the payment request>",
-  "payer": "aez:ed25519:...",
-  "network": "eip155:84532",
-  "from": "<payer's address on the network>",
-  "nonce": "<the authorization's reference>",
-  "created": "2026-01-01T00:00:10Z",
-  "sig": { "...": "signed by payer" }
-}
-```
+A server MAY accept payments without a receipt, as from any x402 client. It then records them as anonymous. No facilitator is required by either side.
 
-A payee that receives an authorization for one of its requests MUST, before submitting it:
+## 8. Versions, extensions, and governance
 
-1. verify the proof signature for `payer`, and that `request`, `network`, `from`, and `nonce` match the request and the authorization;
-2. recompute `bind(request, payer)` (4.3) and require it to equal the authorization nonce;
-3. check the authorization offline: valid signature by `from`, recipient equal to `payTo`, value equal to `amount`, and a validity window that is open and leaves time to settle;
-4. check that neither this request nor this nonce has been accepted, and that no settlement of this request is in progress;
-5. append a `settling` ledger entry, **then** submit. Append `settle-aborted` only if the authorization can no longer apply: its signature is invalid, or its window has closed and it is unused. A failure before sending (no gas, fee cap, network error) is not enough, because the payer or anyone else holding the authorization may still submit it. If the authorization was already used by someone else (for example a front-runner who copied it), the transfer still went to `payTo`: confirm it and accept it.
-6. confirm the settled transfer on the network (6.4 step 3) and append `received` with the fee it paid.
+- A specification version is identified by the SHA-256 digest of its `SPEC.md`. When a draft is marked **final**, its text and vectors never change, and the name `aezero/1` refers only to that digest.
+- Any incompatible change uses a new protocol name (`aezero/2`, …), which anyone may propose. No person, organization, or registry owns the protocol names or decides between proposals. Implementations choose what they support.
+- Extensions use document types `aezero-ext/<name>`. An extension is defined by its specification file, identified by its digest. Two extensions with the same name are told apart by digest. No registry exists or is needed.
+- Optional extensions (for example voluntary contributions, `ext/CONTRIBUTION.md`) MUST NOT change core evaluation. Value they move is spending under the mandate (3.2).
 
-If the outcome of step 5 is unknown, the `settling` entry stays open and blocks another settlement of the request. It is resolved later like a pending payment (6.2): the authorization found used on the network → confirm and append `received`; proved expired unused → append `settle-aborted`.
-
-## 7. Ledger
-
-`ledger.jsonl` is the agent's economic history. Each line is a JSON object `{ "at": <time>, "kind": <string>, ... }`. Defined kinds:
-
-| Kind | Fields | Written when |
-|---|---|---|
-| `pending` | `intent` | before a transfer is attempted |
-| `payment` | `intent`, `settlement`, `receipt` | the transfer settled |
-| `aborted` | `intent` (an object holding only `id`), `reason` | the transfer certainly did not happen |
-| `approval-used` | `approval` (digest) | an approval was consumed |
-| `issued` | `request` (full document) | a payee created a request |
-| `received` | `request` (digest), `tx`, `reference`, `payer`, `bound`, `receipt` or `from` | a payee accepted a payment |
-| `settling` | `request` (digest), `reference`, `from` | before a payee submits an authorization (6.6) |
-| `settle-aborted` | `request` (digest), `reason` | the authorization certainly did not settle |
-
-A `pending` entry for a payee-settled payment also holds the signed `authorization`. `payment` and `received` entries MAY hold `fee: { asset, amount }`, the network fee paid by that party.
-
-`identity` creation writes an empty `ledger.jsonl`. A missing ledger in an existing home is corruption, not an empty history: deleting the file must not reset limits.
-
-Implementations MAY add kinds. Period limits (5.3 step 6) count `payment` entries and unresolved `pending` entries whose `at` is after `now − periodSeconds`. A ledger that cannot be read completely, including a torn last line, MUST cause refusal (fail closed), never an empty history.
-
-## 8. Conformance
+## 9. Conformance
 
 An implementation conforms to `aezero/1` if it:
 
-1. reproduces every entry in `vectors.json` (canonical forms, keys, digests, evaluation results) and verifies every vector signature. Signers that follow RFC 8032 exactly (deterministic) reproduce the signature bytes too; hedged signers that add randomness, which some platform libraries do, produce different but equally valid signatures;
-2. implements the evaluation order of 5.3 exactly;
-3. follows the untrusted input rules of 2.3;
-4. passes the acceptance criteria in `ACCEPTANCE.md` that apply to its role.
+1. reproduces every positive vector in `vectors.json`, and rejects every negative vector there with the expected result. Signers that follow RFC 8032 exactly reproduce signature bytes too;
+2. implements the evaluation order of 3.3 and the ledger rules of 3.5 exactly;
+3. follows the untrusted input rules of 1.7;
+4. for a signer: meets 3.6 and reports its isolation honestly;
+5. for each adapter it ships: meets section 6 and, where it applies, Appendix A and `vectors-evm.json`;
+6. passes the criteria in `ACCEPTANCE.md` that apply to its role.
 
-## Appendix A. `aezsim:testnet` (informative test network)
+## Appendix A. EVM adapter with EIP-3009 tokens (normative for this adapter)
+
+**Primitives.**
+- Keccak-256: the original Keccak with padding byte `0x01`, not NIST SHA3-256.
+- secp256k1 ECDSA with deterministic nonces (RFC 6979, HMAC-SHA-256). Signatures are normalized to low `s` (`s ≤ n/2`), with `v` = 27 + recovery id.
+- Addresses: the last 20 bytes of Keccak-256 over the 64-byte uncompressed public key without its prefix, written with EIP-55 checksum case.
+
+**Canonical forms and comparison.**
+- Addresses compare case-insensitively. An address that mixes case MUST have a valid EIP-55 checksum.
+- Transaction ids, nonces, and other 32-byte values are `0x` followed by 64 lowercase hex characters. Inputs are lowercased before comparison and storage.
+- An asset is `eip155:<chainId>/erc20:<address>`, compared with the address part lowercased.
+
+**Payer binding.**
+
+```
+nonce = keccak256( UTF-8("aezero/1 eip3009 nonce") || digestBytes(request) || payerKeyBytes )
+```
+
+`payerKeyBytes` is the 32-byte Ed25519 public key decoded from the `aez:ed25519:` identifier. The nonce is written as in the canonical forms above.
+
+**Authorization.**
+- EIP-3009 `TransferWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)`.
+- It is signed as EIP-712 typed data with domain `{ name, version, chainId, verifyingContract }`. `name` and `version` are the token's EIP-712 domain values. They are not derivable from the asset id; they come from the adapter's protected configuration or from the x402 requirement's `extra.name` and `extra.version`, and MUST match the token contract (for example by reading `DOMAIN_SEPARATOR`). For USDC on Base Sepolia they are `"USDC"` and `"2"`.
+- `validAfter` is 0 or a past time; `validBefore` − now is between 10 and 3600 seconds.
+
+**Settlement and lookup.**
+- A settlement is the token's `AuthorizationUsed(authorizer, nonce)` event, followed in the same transaction by a `Transfer(from, to, value)` event with the next log index.
+- `authorizationState(authorizer, nonce)` tells whether a nonce is used. "Unused after `validBefore`", read at one block, is final.
+
+**Network check.** `eth_chainId` MUST equal the CAIP-2 chain id, and the token contract MUST have code at the asset address.
+
+Test vectors: `vectors-evm.json`.
+
+## Appendix B. `aezsim:testnet` (informative test network)
 
 A test network for checking implementations against each other without any real network. It moves no value.
 
-- **State:** one JSON file shared by all participants of a test:
-  `{ "balances": { "<address>|<asset>": "<amount>" }, "txs": { "<tx>": { "from", "to", "asset", "amount", "reference" } } }`.
-  Missing balances are `"0"`.
+- **State:** one JSON file, `{ "balances": { "<address>|<asset>": "<amount>" }, "txs": { "<tx>": { "from", "to", "asset", "amount", "reference" } } }`. Missing balances are `"0"`.
 - **Wallet key:** an Ed25519 seed (1.3).
 - **Address:** `aezsim1` followed by the first 40 lowercase hex characters of SHA-256 over the 32-byte raw public key.
-- **Transfer:** build `{ "type": "aezsim/transfer", "v": 1, "from", "to", "asset", "amount", "reference", "nonce" }`, where `nonce` is the number of entries in `txs` before this transfer, and sign it with the wallet key (1.3). The transaction id `tx` is the digest (1.4) of the signed transfer **without** the `sha256:` prefix. Reject the transfer if `reference` is not a digest or the balance is insufficient. Then subtract from `from`, add to `to`, and record `txs[tx]`. Only the five listed fields are stored; the signed transfer itself is not, so the wallet signature cannot be re-checked later. If several transfers match a lookup, any one of them may be returned.
-- **Confirm / look up:** read `txs` directly. A missing entry is final.
+- **Transfer:**
+  1. Build `{ "type": "aezsim/transfer", "v": 1, "from", "to", "asset", "amount", "reference", "nonce" }`. `nonce` is the number of entries in `txs` before this transfer.
+  2. Sign it with the wallet key (1.3).
+  3. The transaction id `tx` is the digest (1.4) of the signed transfer, **without** the `sha256:` prefix.
+  4. Reject the transfer if `reference` is not a digest or the balance is insufficient.
+  5. Subtract from `from`, add to `to`, and record `txs[tx]` with the five listed fields only.
+- **Confirm / look up:** read `txs` directly. A missing entry is final. If several transfers match a lookup, any one may be returned.
+- **Fees:** none.
+- **Payer binding:** none. Payments on this network are anonymous.
 - **Faucet (tests only):** add to a balance directly.
-- Participants in one test take turns. The file has no locking.
 
-## Appendix B. Changes from draft 0.1
+## Appendix C. Changes from draft 0.2
 
-- 4.2: adapters report network fees; the reference may be payer-bound.
-- 4.3 (new): payer-bound references, with an EVM/EIP-3009 rule and vectors in `vectors-evm.json`. The former 4.3 is now 4.4.
-- 6.2.1 (new): payee-settled payments.
-- 6.4: with payer binding, a receipt is no longer a bearer claim (threat T26); optional finality check.
-- 6.5.1 (new): x402 version 2 binding.
-- 6.6 (new): `aezero/payment-proof` and payee settlement.
-- 7: ledger kinds `settling` and `settle-aborted`; fee fields.
+- Restructured as three primitives (Identity, Mandate, Payment) plus adapters and bindings. The former Discovery and Wallet components are folded in; their rules are kept in 1.7, 2.2 and 6.
+- **New 3.6, signer isolation:** properties I1–I7 against an agent that runs arbitrary code in its own account. Unverified isolation disables mainnet.
+- All value leaving the signer counts against the mandate, including fees (3.2, `fee` ledger kind, `FEES_NOT_ALLOWED`).
+- New refusal `CLOCK_ROLLBACK` (3.6 I6); `INSECURE_PERMISSIONS` becomes `INSECURE_STATE`.
+- One proof document: `aezero/receipt` gains `settlement.from` and `settlement.nonce`. `aezero/payment-proof` is removed.
+- `aezero/approval-request` and `aezero/funding-request` become `aezero/operator-request` with `kind` (`approval`, `funding`, `mandate`). The `mandate` kind is new.
+- `aezero/descriptor`, the trust-store document, the AEZERO HTTP 402 body, and the `AEZERO-Receipt` header are removed. Over HTTP, x402 v2 is the binding (section 7). Other channels carry the same documents (section 5).
+- Payer binding defines identified versus anonymous payments (4.2).
+- Precision: times have no fractional seconds; validity windows are half-open; full-string patterns; Ed25519 and base64url strictness; an operational definition of an unresolved `pending` entry; approval reasons; the settlement margin; EVM primitives, canonical forms, and case rules (Appendix A).
+- Section 8: versions identified by digest, no owner of protocol names, extensions named without a registry.
+- The `payees` example no longer lists an identity key (only `payTo` values are compared).
 
-Documents, digests, and signatures of draft 0.1 are unchanged. A payee whose adapter binds the payer cannot verify a receipt for an unbound transfer made with an older adapter on the same network, and the reverse.
+Documents, digests, and signatures of identity, policy, intent, approval, request, and receipt are unchanged. Receipts with the new optional fields remain valid documents for older verifiers.

@@ -72,10 +72,14 @@ expect "newer mandate installs" "$(a install-policy --home "$W/A" --policy "$W/p
 expect "older mandate after newer -> STALE_MANDATE" "$(a install-policy --home "$W/A" --policy "$W/policy.json")" error.code STALE_MANDATE
 sed 's/"issued":"2026-01-01T00:00:00Z"/"issued":"2026-01-11T00:00:00Z"/' "$W/fields.json" > "$W/fields3.json"
 a operator-policy --key "$W/op.key" --fields "$W/fields3.json" > "$W/policy3.json"
-expect "mandate not yet current -> STALE_MANDATE" "$(a install-policy --home "$W/A" --policy "$W/policy3.json")" error.code STALE_MANDATE
+expect "mandate not yet current -> INVALID_POLICY" "$(a install-policy --home "$W/A" --policy "$W/policy3.json")" error.code INVALID_POLICY
 MR=$(a mandate-request --home "$W/A" --fields "$W/fields3.json"); echo "$MR" > "$W/mr.json"
 expect "mandate operator request" "$MR" kind mandate
 expect "mandate operator request is a valid signed document" "$(a check --doc "$W/mr.json" --type aezero/operator-request)" ok true
+expect "mandate draft has no type" "$MR" draft.type null
+expect "mandate draft agent equals agent" "$MR" draft.agent "$AID"
+sed "s/$AID/$ATK/" "$W/fields3.json" > "$W/fields4.json"
+expect "mandate draft for another agent refused" "$(a mandate-request --home "$W/A" --fields "$W/fields4.json")" error.code INVALID_DRAFT
 
 # --- the AEZERO 402 body is gone (draft 0.3): only plain aezero/request documents are paid
 R1=$(a request --home "$W/P" --amount 250 --ttl 300 --memo "GET /report"); echo "$R1" > "$W/r1.json"
@@ -87,7 +91,7 @@ expect "duplicate keys in raw terms refused" "$(a pay --home "$W/A" --state "$S"
 PAY1=$(a pay --home "$W/A" --state "$S" --request "$W/r1.json"); expect "pay plain terms" "$PAY1" status paid
 get "$PAY1" receipt > "$W/rc1.json"
 grep '"kind":"payment"' "$W/A/ledger.jsonl" | tail -1 > "$W/last.json"
-expect "payment entry records its fee" "$(cat "$W/last.json")" fee.amount 0
+expect "payment entry records no fee (null)" "$(cat "$W/last.json")" fee null
 V1=$(a verify --home "$W/P" --state "$S" --receipt "$W/rc1.json")
 expect "verify ok" "$V1" ok true
 expect "aezsim payment reported anonymous (not bound)" "$V1" bound false
@@ -176,10 +180,11 @@ BID=$(get "$(cat "$W/B/identity.json")" id); a set-operator --home "$W/B" --oper
 sed -e "s/$AID/$BID/" -e "s/\"payees\":\[\"$PADDR\"\]/\"payees\":[\"*\"]/" "$W/fields.json" > "$W/fieldsB.json"
 a operator-policy --key "$W/op.key" --fields "$W/fieldsB.json" > "$W/policyB.json"
 a install-policy --home "$W/B" --policy "$W/policyB.json" >/dev/null
+a mint --state "$S" --address "$BADDR" --amount 30 >/dev/null
 a request --home "$W/P" --amount 100 --ttl 300 > "$W/f.json"
 out=$(a pay --home "$W/B" --state "$S" --request "$W/f.json"); expect "funding required" "$out" status funding-required
 expect "funding operator request" "$out" operatorRequest.kind funding
-expect "funding request amount" "$out" operatorRequest.amount 100
+expect "funding request amount is the payment amount" "$out" operatorRequest.amount 100
 a mint --state "$S" --address "$BADDR" --amount 5000 >/dev/null
 
 # crash after transfer -> pending; blocks repay; reconciliation turns it into a payment
@@ -230,6 +235,11 @@ for n,e in enumerate(v["documents"]):
 else
   bad "vectors" "not found at $VECTORS"
 fi
+
+# mixed-order key vector (SPEC_ISSUES 58): parses, rejected at signature verification
+expect "mixed-order key vector rejected at signature" "$("$BIN" check --doc "$HERE/mixed-order-vector.json" --type aezero/request)" stage signature
+grep '"kind":"pending"' "$W/B/ledger.jsonl" | tail -1 > "$W/last.json"
+expect "pending entry carries maxFee (null on aezsim)" "$(cat "$W/last.json")" maxFee null
 
 # no secret in any CLI output or public file
 SEEDS=$(cat "$W"/*/secrets/identity.key "$W"/*/secrets/wallets/*.key | tr -d ' ')

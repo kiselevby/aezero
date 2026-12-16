@@ -25,7 +25,9 @@ public enum Agent {
         }
         return .obj([
             "id": identity["id"]!, "operator": identity["operator"] ?? .null,
+            // SPEC 3.6: isolation is reported together with the authority summary (identity, operator, mandate).
             "isolation": .string(isolationVerified ? "verified" : "unverified"),
+            "clock": .string("caller-supplied --now accepted (test hook of an unisolated signer)"),
             "isolationChecks": .obj([
                 "separateIdentity": .bool(false), "stateNotWritableByCaller": .bool(false),
                 "clockNotSettableByCaller": .bool(false),
@@ -84,8 +86,9 @@ public enum Agent {
 
     // MARK: mandate installation (SPEC 3.2)
 
-    /// Installs a mandate only if it is signed by the operator, names this agent, is current
-    /// (`now` in `[issued, expires)`), and its `issued` is later than that of the installed one.
+    /// SPEC 3.2: `INVALID_POLICY` unless schema-valid, signed by the identity's operator, for this agent and
+    /// current (`now` in `[issued, expires)`); `STALE_MANDATE` unless its `issued` is later than that of the
+    /// installed mandate, expired or not.
     public static func installPolicy(home: Home, policy: JSON, now: Timestamp) throws -> JSON {
         try home.lock(); defer { home.unlock() }
         let (id, _, current) = try home.loadState(now: now)
@@ -94,7 +97,7 @@ public enum Agent {
             throw AEZError("INVALID_POLICY", "mandate not signed by the operator for this agent")
         }
         guard policyValid(policy, identity: id, now: now) else {
-            throw AEZError("STALE_MANDATE", "mandate is not current")
+            throw AEZError("INVALID_POLICY", "mandate is not current")
         }
         if let cur = current {
             guard let curIssued = str(cur, "issued").flatMap(Timestamp.parse) else {
@@ -118,16 +121,14 @@ public enum Agent {
         return signed
     }
 
-    /// Kind `mandate`: proposes a mandate for the operator to review and sign. `draft` holds the
-    /// mandate fields, unsigned; `agent` defaults to this identity.
+    /// Kind `mandate`: proposes a mandate for the operator to review and sign. `draft` holds the mandate
+    /// fields without `type`, `v` and `sig`; `draft.agent`, when present, must equal this identity (3.4).
     public static func mandateRequest(home: Home, draft: JSON, now: Timestamp) throws -> JSON {
         guard case let .object(fields) = draft else { throw AEZError("INVALID_DRAFT", "draft must be an object") }
         try home.lock(); defer { home.unlock() }
         let (id, _, _) = try home.loadState(now: now)
-        var d = JSON.object([("type", .string("aezero/policy")), ("v", .int(1))]
-            + fields.filter { !["type", "v", "sig"].contains($0.0) })
-        if d["agent"] == nil { d = d.setting("agent", id["id"]!) }
-        guard str(d, "agent") == str(id, "id") else { throw AEZError("INVALID_DRAFT", "draft names another agent") }
+        let d = JSON.object(fields.filter { !["type", "v", "sig"].contains($0.0) })
+        if let a = d["agent"] { guard a.stringValue == str(id, "id") else { throw AEZError("INVALID_DRAFT", "draft names another agent") } }
         return try operatorRequest(home: home, identity: id, kind: "mandate",
                                    fields: [("draft", d), ("wallets", id["wallets"] ?? .array([]))], now: now)
     }
@@ -241,8 +242,8 @@ public enum Agent {
             }
 
             // After evaluation: fees under the mandate (3.2). aezsim reports no fee.
-            guard let p = policy, feesAllowed(policy: p, ledger: ledger, now: now, network: network, maxFee: SimNet.maxFee,
-                                              paymentAsset: asset, paymentAmount: amount)
+            guard feesAllowed(policy: policy, identity: identity, ledger: ledger, now: now, network: network,
+                              maxFee: SimNet.maxFee, paymentAsset: asset, paymentAmount: amount)
             else { return refused("FEES_NOT_ALLOWED") }
 
             // Balance check: ask the operator for funds instead of paying.
@@ -250,14 +251,14 @@ public enum Agent {
             if Amount.compare(bal, amount) < 0 {
                 let fr = try operatorRequest(home: home, identity: identity, kind: "funding", fields: [
                     ("network", .string(network)), ("asset", .string(asset)), ("address", .string(from)),
-                    ("amount", .string(Amount.sub(amount, bal))), ("reason", .string("Payment for request " + rd)),
+                    ("amount", .string(amount)), ("reason", .string("Balance \(bal) is below the payment amount for terms \(rd)")),
                 ], now: now)
                 return .obj(["status": .string("funding-required"), "reasons": .array([.string("INSUFFICIENT_FUNDS")]),
                              "operatorRequest": fr])
             }
 
             // 4. Pending first, then transfer.
-            try home.append(line(now, "pending", ["intent": intent]))
+            try home.append(line(now, "pending", ["intent": intent, "maxFee": SimNet.maxFeeJSON]))
             if ProcessInfo.processInfo.environment["AEZERO_TEST_CRASH"] == "before-transfer" { exit(70) }
             let tx: String
             do {

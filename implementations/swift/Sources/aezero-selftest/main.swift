@@ -1,4 +1,5 @@
 import AEZCore
+import CryptoKit
 import Foundation
 
 // Checks this implementation against vectors.json and a few unit properties.
@@ -10,6 +11,32 @@ func check(_ name: String, _ ok: Bool, _ detail: String = "") {
 }
 func info(_ s: String) { print("INFO \(s)") }
 
+// Generator for the mixed-order negative vector (SPEC_ISSUES 58): an aezero/request signed under
+// A = [a]B + T (T of order 8) whose signature satisfies only the cofactored equation.
+func mixedOrderRequest() -> String? {
+    let seed = [UInt8](Hex.decode(sha256Hex(Data("aezero/1 test vector: mixed-order key".utf8)))!)
+    guard let pub = Ed25519.mixedOrderPublicKeyForTests(seed: seed) else { return nil }
+    let key = keyIdFor(Data(pub))
+    for n in 0..<64 {
+        let id = B64URL.encode(Data(SHA256.hash(data: Data("mixed-order request \(n)".utf8))).prefix(16))
+        let doc: JSON = .obj([
+            "type": .string("aezero/request"), "v": .int(1), "id": .string(id), "network": .string("aezsim:testnet"),
+            "asset": .string("native"), "amount": .string("250"), "payTo": .string("aezsim10000000000000000000000000000000000000000"),
+            "expires": .string("2026-01-10T00:05:00Z"), "payee": .string(key),
+        ])
+        let msg = [UInt8](doc.canonicalBytes)
+        guard let f = Ed25519.mixedOrderForgeryForTests(seed: seed, message: msg), f.publicKey == pub else { continue }
+        return doc.setting("sig", .obj(["alg": .string("ed25519"), "key": .string(key),
+                                        "value": .string(B64URL.encode(Data(f.signature)))])).canonical
+    }
+    return nil
+}
+if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--make-mixed-order-vector" {
+    guard let text = mixedOrderRequest() else { print("could not build the vector"); exit(1) }
+    try Data(text.utf8).write(to: URL(fileURLWithPath: CommandLine.arguments[2]))
+    print(text); exit(0)
+}
+
 guard CommandLine.arguments.count == 2, let data = FileManager.default.contents(atPath: CommandLine.arguments[1]) else {
     print("usage: aezero-selftest <vectors.json>"); exit(1)
 }
@@ -18,9 +45,11 @@ let v = try JSON.parseLenient(data)
 
 // Keys: seed -> key id.
 var seeds: [String: KeyPair] = [:]
+var seedBytes: [String: [UInt8]] = [:]
 for (name, k) in v["keys"]!.objectValue! {
     let kp = try KeyPair(seed: Hex.decode(k["seedHex"]!.stringValue!)!)
     seeds[name] = kp
+    seedBytes[name] = [UInt8](Hex.decode(k["seedHex"]!.stringValue!)!)
     check("key \(name)", kp.keyId == k["id"]!.stringValue!, kp.keyId)
     let expectSeed = sha256Hex(Data("aezero/1 test vector: \(name)".utf8))
     check("seed derivation \(name)", expectSeed == k["seedHex"]!.stringValue!)
@@ -47,7 +76,12 @@ for d in v["documents"]!.arrayValue! {
     check("doc \(name) digest", digest(signed) == d["digest"]!.stringValue!, digest(signed))
     let mine = try kp.sign(signed)
     check("doc \(name) own signature verifies", verifySig(mine, expectedKey: kp.keyId))
-    check("doc \(name) signature bytes reproduced (RFC 8032)", mine == signed, mine["sig"]!.canonical)
+    // Signing uses CryptoKit (randomized). The reference RFC 8032 routine, applied to the published
+    // test seeds only, shows that the vector signatures are reproduced byte for byte.
+    let ref = Ed25519.referenceSignForTestVectors(seed: seedBytes[d["signer"]!.stringValue!]!,
+                                                  message: [UInt8](d["signingInput"]!.stringValue!.utf8))
+    check("doc \(name) signature bytes reproduced (RFC 8032 reference)",
+          B64URL.encode(Data(ref)) == signed["sig"]!["value"]!.stringValue!)
     // Tamper: change one field -> must fail.
     let tampered = signed.setting("v", .int(2))
     check("doc \(name) tamper rejected", !verifySig(tampered, expectedKey: kp.keyId))
@@ -69,7 +103,7 @@ for c in ev["cases"]!.arrayValue! {
 // Negative vectors (SPEC 9 item 1): rejected at parsing or at signature verification.
 for n in v["negative"]!.arrayValue! {
     let name = n["name"]!.stringValue!, stage = n["check"]!.stringValue!
-    let text = n["text"]?.stringValue ?? n["doc"]!.canonical
+    let text = n["text"]!.stringValue!
     let type = n["type"]!.stringValue!
     let parsed = try? Schema.parse(Data(text.utf8), expectedType: type)
     switch stage {
@@ -144,23 +178,65 @@ check("payment amount counts in its own asset", LedgerView.spent(feeEntries, net
 check("clock rollback refused", (try? Home.checkClock([pend], now: Timestamp.parse("2026-01-08T23:59:59Z")!)) == nil
       && (try? Home.checkClock([pend], now: Timestamp.parse("2026-01-09T00:00:00Z")!)) != nil)
 
-// Fee rule (SPEC 3.2).
-let feePolicy: JSON = .obj(["limits": .array([
-    .obj(["network": .string("n:x"), "asset": .string("native"), "maxPerPayment": .string("10"), "maxPerPeriod": .string("20"),
-          "periodSeconds": .int(86400)]),
-])])
-let tnow = Timestamp.parse("2026-01-09T12:00:00Z")!
-check("no fee needs no entry", feesAllowed(policy: .obj(["limits": .array([])]), ledger: [], now: tnow, network: "n:x",
-                                            maxFee: nil, paymentAsset: "tok", paymentAmount: "1"))
-check("fee without a limits entry refused", !feesAllowed(policy: feePolicy, ledger: [], now: tnow, network: "n:x",
-                                                          maxFee: Fee(network: nil, asset: "gas", amount: "1"), paymentAsset: "tok", paymentAmount: "1"))
-check("fee within entry allowed", feesAllowed(policy: feePolicy, ledger: [], now: tnow, network: "n:x",
-                                              maxFee: Fee(network: nil, asset: "native", amount: "5"), paymentAsset: "tok", paymentAmount: "1"))
-check("fee over remaining period refused", !feesAllowed(policy: feePolicy, ledger: feeEntries, now: tnow, network: "n:x",
-                                                         maxFee: Fee(network: nil, asset: "native", amount: "9"), paymentAsset: "tok", paymentAmount: "1"))
-check("fee plus same-asset amount over per-payment refused",
-      !feesAllowed(policy: feePolicy, ledger: [], now: tnow, network: "n:x",
-                   maxFee: Fee(network: nil, asset: "native", amount: "5"), paymentAsset: "native", paymentAmount: "6"))
+// Fee rule (SPEC 3.2), with the identity and mandate of the evaluation vectors.
+let evId = ev["identity"]!
+let evPolicy = ev["cases"]!.arrayValue!.first { $0["name"]!.stringValue == "allow" }!["policy"]!
+let tnow = Timestamp.parse("2026-01-10T00:00:00Z")!
+let sim = "aezsim:testnet"
+let spent1200: [JSON] = [.obj(["at": .string("2026-01-09T12:00:00Z"), "kind": .string("payment"),
+                               "intent": .obj(["network": .string(sim), "asset": .string("native"), "amount": .string("1200")])])]
+func fees(_ pol: JSON?, _ ledger: [JSON], _ net: String, _ fee: Fee?, _ asset: String, _ amount: String) -> Bool {
+    feesAllowed(policy: pol, identity: evId, ledger: ledger, now: tnow, network: net, maxFee: fee,
+                paymentAsset: asset, paymentAmount: amount)
+}
+check("network without fees needs no entry", fees(nil, [], sim, nil, "native", "1"))
+check("fee without a valid mandate refused", !fees(nil, [], sim, Fee(asset: "native", amount: "1"), "native", "1"))
+check("fee without a limits entry refused", !fees(evPolicy, [], sim, Fee(asset: "gas", amount: "1"), "native", "1"))
+check("fee on a network outside networks refused",
+      !fees(evPolicy, [], "aezsim:other", Fee(asset: "native", amount: "1"), "native", "1"))
+check("fee plus amount at maxPerPeriod allowed", fees(evPolicy, spent1200, sim, Fee(asset: "native", amount: "50"), "native", "250"))
+check("fee plus amount over maxPerPeriod refused", !fees(evPolicy, spent1200, sim, Fee(asset: "native", amount: "51"), "native", "250"))
+check("maxPerPayment does not apply to fees", fees(evPolicy, [], sim, Fee(asset: "native", amount: "1200"), "other", "1"))
+
+// Strict verification: a mixed-order key (A = [a]B + T, T of order 8) with a signature that satisfies only
+// the cofactored equation must be rejected (SPEC 1.3, cofactorless).
+var forged: (publicKey: [UInt8], signature: [UInt8])? = nil
+var forgedMsg: [UInt8] = []
+for n in 0..<32 where forged == nil {
+    forgedMsg = [UInt8]("mixed-order test \(n)".utf8)
+    forged = Ed25519.mixedOrderForgeryForTests(seed: seedBytes["agent"]!, message: forgedMsg)
+}
+if let f = forged {
+    check("mixed-order key: encoding passes the small-order list", publicKeyEncodingIsCanonical(f.publicKey))
+    check("mixed-order key: cofactorless verification rejects", !Ed25519.verify(publicKey: f.publicKey, signature: f.signature, message: forgedMsg))
+    let platform = (try? Curve25519.Signing.PublicKey(rawRepresentation: f.publicKey))?.isValidSignature(f.signature, for: forgedMsg) ?? false
+    info("mixed-order key: platform verifier alone accepts: \(platform)")
+} else {
+    check("mixed-order forgery constructed", false)
+}
+// The mixed-order request vector: parses; satisfies the cofactored equation; fails the cofactorless one.
+if let text = mixedOrderRequest(), let doc = try? Schema.parse(Data(text.utf8), expectedType: "aezero/request") {
+    let pub = [UInt8](B64URL.decode(String(doc["payee"]!.stringValue!.dropFirst(12)))!)
+    let sig = [UInt8](B64URL.decode(doc["sig"]!["value"]!.stringValue!)!)
+    let msg = [UInt8](doc.removing("sig").canonicalBytes)
+    check("mixed-order vector: key encoding passes the 1.3 encoding rules", publicKeyEncodingIsCanonical(pub))
+    check("mixed-order vector: cofactored equation holds", Ed25519.verifyCofactoredForTests(publicKey: pub, signature: sig, message: msg))
+    check("mixed-order vector: cofactorless equation fails", !Ed25519.verify(publicKey: pub, signature: sig, message: msg))
+    check("mixed-order vector: rejected at signature stage", !Schema.verifySignature(doc))
+    let platform = (try? Curve25519.Signing.PublicKey(rawRepresentation: pub))?.isValidSignature(sig, for: msg) ?? false
+    info("mixed-order vector: platform verifier alone accepts: \(platform)")
+} else {
+    check("mixed-order vector built and parsed", false)
+}
+
+// pending maxFee (SPEC 3.5)
+let pendFee: JSON = .obj(["at": .string("2026-01-09T00:00:00Z"), "kind": .string("pending"),
+                          "maxFee": .obj(["asset": .string("native"), "amount": .string("4")]),
+                          "intent": .obj(["id": .string("M"), "network": .string("n:x"), "asset": .string("tok"), "amount": .string("5")])])
+check("unresolved pending counts with its maxFee", LedgerView.spent([pendFee], network: "n:x", asset: "native", since: since) == "4")
+
+check("own CryptoKit signature passes strict verification",
+      (try? seeds["agent"]!.sign(.obj(["type": .string("x")]))).map { verifySig($0, expectedKey: seeds["agent"]!.keyId) } ?? false)
 
 print("RESULT passed=\(passed) failed=\(failed)")
 exit(failed == 0 ? 0 : 1)

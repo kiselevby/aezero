@@ -238,3 +238,71 @@ Section numbers below are those of draft 0.3.
 55. [L] **x402 field names (7).** Draft 0.3 moves the terms to `extensions.aezero.info.request`, while the
     removed draft 0.2 body used `extensions.aezero.request`. This implementation has no HTTP binding and
     accepts only plain `aezero/request` documents; it rejects either wrapper with `INVALID_REQUEST`.
+
+### Status after the final draft 0.3 text
+
+Resolved by the specification (implementation aligned):
+
+- 28: "signature with padding" is now `check: "parse"`; the `sig` formats are checked at parse again.
+- 29: a new vector uses the non-canonical key string in both `payee` and `sig.key`.
+- 30: 9 requires byte equality only from exact RFC 8032 signers. Signing now uses CryptoKit (constant time,
+  randomized); the RFC 8032 routine is kept for the self-test only, with the public test seeds.
+- 31: 3.4 requires operator tools to verify the request and, for `approval`, the intent signature by `agent`.
+- 32: 1.3 lists the rules (canonical y, small-order y values, cofactorless equation). The small-order list
+  also covers the x = 0 encodings with the sign bit set, so the separate check was dropped.
+- 33: 1.1, code points.
+- 35: 3.4, `draft` without `type`, `v`, `sig`; `draft.agent`, when present, equals `agent`.
+- 36: 3.4, `funding.amount` is the payment amount (changed from the shortfall).
+- 38: 3.6 I6, every operation that reads or writes state.
+- 39: Appendix C now states the two acceptance changes.
+- 40, 41: 3.2, the fee must fit `maxPerPeriod` only (with the amount when in the same asset); the mandate
+  must be valid and the network in `networks`; a network without fees needs no entry.
+- 42: 3.5, `fee` is `{ asset, amount }` or `null`, on the network of its entry (`received` has `network`).
+- 44: 3.5, ledger order.
+- 46: 3.2, `INVALID_POLICY` for invalid or non-current mandates (changed: a mandate issued in the future
+  is now `INVALID_POLICY`), `STALE_MANDATE` for one not newer than the installed one.
+- 50 (in part): 4.6 step 3 now requires `settlement.tx`.
+- 52: 4.2 and 4.6 define identified and anonymous payments.
+- 53: I6 says an isolated signer never takes the time from a request; `--now` is documented as a test
+  hook of this unisolated signer.
+
+Still open: 34 (unknown `kind` is rejected only by the schema's `oneOf`, not by the text), 37, 45 (type of
+`bound`), 47, 48 (where reconciliation sits among the refusal codes; codes and order are now
+informative, so this is low), 49, 50 (no code for a receipt on a network without an adapter), 51, 54, 55.
+
+### New in the final text
+
+56. [M] **Where a pending entry's maximum fee is recorded (3.5).** "Until then it counts as spending,
+    together with its maximum fee", but the `pending` row lists only `intent` and `authorization`, so the
+    maximum fee has no defined field and another implementation reading the same ledger cannot count it.
+    Decision: a `fee` member (`{ asset, amount }`, on `intent.network`) on a `pending` entry is its maximum
+    fee. aezsim writes none.
+57. [L] **"Authority summary" (3.6) is not defined.** Decision: the `status` command reports `isolation`
+    with the identity, operator, mandate digest and window, network classification and ledger counts.
+58. [M] **Mixed-order public keys (1.3).** The rules reject small-order points and non-canonical encodings
+    but accept a key with an order-8 component (A = [a]B + T). With the cofactorless equation, a signature
+    that only satisfies the cofactored equation is rejected, so verifiers that differ on cofactoring
+    disagree on such keys. The self-test builds such a forgery: this implementation's own check rejects it
+    (and CryptoKit also rejects it on this platform, although Apple does not document its equation).
+    Suggest a negative vector for a mixed-order key so implementations that use a cofactored library notice.
+59. [L] **Fee rule for payee actions (3.2, 4.5 step 5).** The fee rule needs "the network is in
+    `networks`", so a payee that settles received authorizations must list the receiving network in its
+    own mandate even if it never pays there. Probably intended; not stated.
+60. [L] **Approval checks order (4.4).** Approval codes are checked after `FEES_NOT_ALLOWED`. This CLI does
+    not consume approvals, so the codes do not occur; noted for completeness.
+61. [L] **Number rule scope (1.1).** The number rule applies to documents. It is unstated whether it also
+    applies to local files such as the ledger and the aezsim state. Decision: the strict parser is used for
+    every JSON input, so it applies everywhere.
+
+### Status after the last specification update
+
+- 34 resolved: 3.4 now says a request with an unknown `kind` is rejected.
+- 56 resolved: 3.5 names the field `maxFee` (`{ asset, amount }` or `null`) on `pending` entries. This
+  implementation writes `maxFee: null` on aezsim and counts an unresolved entry's `maxFee`.
+- 58: a negative vector is provided in `tests/mixed-order-vector.json`. It is an `aezero/request` whose
+  `payee` and `sig.key` are A = [a]B + T, with T the order-8 point of the first listed encoding. A passes
+  the encoding rules of 1.3 (canonical, not small order), and so does R = [r]B. The signature satisfies
+  [8][S]B = [8]R + [8][k]A but not [S]B = R + [k]A, because k is not a multiple of 8. It must be rejected
+  at the signature stage. Here the cofactorless equation rejects it; CryptoKit alone also rejects it on
+  this platform.
+- 59: the final 3.2 text now states that a payee that settles payments itself needs a mandate covering fees.

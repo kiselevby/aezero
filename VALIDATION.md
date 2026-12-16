@@ -217,7 +217,7 @@ Nothing in this section is published. The sections above describe released versi
 | Check | Result | Evidence |
 |---|---|---|
 | Reference test suite | 127/127 | `cd ref && npm test` |
-| Three implementations on the final draft 0.3 text | Node.js reference; Python 61 tests, interop 18/18; Swift 178 self-test and 109 end-to-end checks, interop 15/15. Each rejects all 26 negative vectors at the stated check | `node interop/run.mjs python|swift`, `implementations/*/SPEC_ISSUES.md` |
+| Three implementations on the final draft 0.3 text | Node.js reference; Python 61 tests, interop 18/18; Swift 185 self-test and 112 end-to-end checks, interop 15/15. Each rejects all 27 negative vectors at the stated check | `node interop/run.mjs python|swift`, `implementations/*/SPEC_ISSUES.md` |
 | Ambiguities found by the independent implementations | Resolved in `SPEC.md` (number and string rules, strict Ed25519, mandate install codes, fee rule, ledger fields, refusal order, retries, authority summary). Open items remain in each `SPEC_ISSUES.md` | commit history of `spec/` |
 | Signer isolation (Linux, disposable VM) | Access audit: in 0.2 the agent account can read and write keys and ledger; in 0.3 it can neither. Same mandate regression results in both versions; 0.3 also refuses stale and foreign mandates | `ref/experiments/isolation-vm/README.md`, `evidence/isolation-vm/` |
 | Concurrency, `SIGNER_BUSY`, retries | 30 processes paying the same terms: settled once. 30 workers meeting `SIGNER_BUSY` and retrying: exactly the budget paid, no terms twice. 200 payments by 20 processes: ledger and network agree one to one | `ref/test/load.test.js` |
@@ -239,7 +239,7 @@ Nothing in this section is published. The sections above describe released versi
 | Host administrator, or the operator's account, is compromised | High; defeats every local mechanism | Out of scope by design (`THREAT_MODEL.md`); the signer reports `unverified` for an administrator agent |
 | Isolation mechanism not independently reviewed | High until reviewed | Mainnet stays disabled |
 | macOS installer untested | Medium | Test in a disposable macOS VM before any release that claims macOS |
-| Swift signs with CryptoKit; its verification adds a strict check before CryptoKit. Behaviour of other Ed25519 libraries on mixed-order keys may differ (cofactored vs cofactorless) | Low | Spec requires the cofactorless equation; a negative vector for this case is being added |
+| Swift signs with CryptoKit; its verification adds a strict check before CryptoKit. Behaviour of other Ed25519 libraries on mixed-order keys may differ (cofactored vs cofactorless) | Low | Spec requires the cofactorless equation; a negative vector for this case is in `vectors.json` and all three implementations reject it |
 | `SIGNER_BUSY` under bursts: one payment at a time per signer | Low (availability, not safety) | Retrying the same terms is safe; documented in `SKILL.md` and `SPEC.md` 4.4 |
 | `sudo` waits for DNS when the host name does not resolve | Low (about 10 s per call) | Requirement documented in `ref/signer/README.md` |
 | Public x402 facilitator unreliable on Base Sepolia | Low for AEZERO (payment stays unresolved, never doubled) | Payee-settled payments need no facilitator |

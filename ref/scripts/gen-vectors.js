@@ -173,6 +173,9 @@ const negative = [
   ['non-canonical base64url key (same bytes)', 'aezero/request', nonCanonicalPayee, 'signature'],
   ['small-order key with a forged signature', 'aezero/request', forgedUnder(le32(1n)), 'signature'],
   ['non-canonical point encoding with a forged signature', 'aezero/request', forgedUnder(le32(P + 1n)), 'signature'],
+  // A key with an order-8 component; the signature satisfies only the cofactored equation (SPEC.md 1.3).
+  // Built once by the Swift implementation (`aezero-selftest --make-mixed-order-vector`).
+  ['mixed-order key, signature valid only under the cofactored equation', 'aezero/request', fs.readFileSync(new URL('./fixtures/mixed-order-request.json', import.meta.url), 'utf8'), 'signature'],
   ['receipt signed by another key', 'aezero/receipt', json(signDoc(signed.receipt, keys.payee)), 'signature'],
 ].map(([name, type, text, check]) => ({ name, type, text, check }));
 // Self-check: this implementation rejects every negative vector, at the stated check.

@@ -8,8 +8,10 @@ public enum SimNet {
     public static let bindsPayer = false
     /// Maximum fee before acting (SPEC 6 "Report fees"): none on this network.
     public static let maxFee: Fee? = nil
-    /// The fee paid, as recorded on ledger entries.
-    public static let noFee: JSON = .obj(["asset": .string("native"), "amount": .string("0")])
+    /// `maxFee` as written on `pending` ledger entries (SPEC 3.5): `null`.
+    public static let maxFeeJSON: JSON = .null
+    /// The fee paid, as recorded on ledger entries: `null`, since no fee is ever paid (SPEC 3.5).
+    public static let noFee: JSON = .null
 
     /// The reference of 4.2. Without payer binding it is `digest(terms)`.
     public static func reference(request: String) -> String { request }

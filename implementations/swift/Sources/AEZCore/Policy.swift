@@ -30,23 +30,24 @@ public func policySignedForAgent(_ p: JSON, identity: JSON) -> Bool {
     return true
 }
 
-/// A fee as recorded in the ledger: `{ asset, amount }`, optionally with `network`.
+/// A fee as recorded in the ledger (SPEC 3.5): `{ asset, amount }`, or `null` when none was paid. It is on
+/// the network of its entry: `intent.network` for `payment` (and for the `maxFee` of `pending`), `network`
+/// for `received`.
 public struct Fee {
-    public let network: String?
     public let asset: String
     public let amount: String
 
-    public init(network: String?, asset: String, amount: String) { self.network = network; self.asset = asset; self.amount = amount }
+    public init(asset: String, amount: String) { self.asset = asset; self.amount = amount }
 
     public init?(_ v: JSON?) {
         guard let v = v, let a = str(v, "asset"), let n = str(v, "amount"), Amount.isValid(n) else { return nil }
-        network = str(v, "network"); asset = a; amount = n
+        asset = a; amount = n
     }
 }
 
 /// Ledger helpers (SPEC 3.5).
 public enum LedgerView {
-    /// Unresolved `pending` entries: no later `payment` or `aborted` entry has the same `intent.id`.
+    /// Unresolved `pending` entries: no later (in ledger order) `payment` or `aborted` entry has the same `intent.id`.
     /// A `pending` entry without an intent id can never be resolved and stays unresolved.
     public static func unresolvedPending(_ ledger: [JSON]) -> [JSON] {
         var resolvedAfter: [String: Int] = [:] // intent id -> index of the last resolving entry
@@ -67,31 +68,31 @@ public enum LedgerView {
     }
 
     /// `spent` of SPEC 3.3 step 6: amounts and fees of spending entries (3.5) for `network` and `asset`
-    /// with `at` after `since`. Spending entries: `payment`, unresolved `pending`, and `fee` entries;
-    /// fees recorded on `payment`, `pending` and `received` entries also count.
+    /// with `at` after `since`. Spending entries: `payment`, unresolved `pending` (with its `maxFee`), and `fee` entries; fees recorded on `payment` and
+    /// `received` entries also count.
     public static func spent(_ ledger: [JSON], network: String, asset: String, since: Timestamp) -> String {
         var total = "0"
         func add(_ a: String?) { if let a = a, Amount.isValid(a) { total = Amount.add(total, a) } }
-        func addFee(_ f: Fee?, defaultNetwork: String?) {
-            guard let f = f, (f.network ?? defaultNetwork) == network, f.asset == asset else { return }
+        func addFee(_ f: Fee?, entryNetwork: String?) {
+            guard let f = f, entryNetwork == network, f.asset == asset else { return }
             add(f.amount)
         }
         let pending = unresolvedPending(ledger)
         for e in pending where inWindow(e, since: since) {
             let i = e["intent"]
             if str(i, "network") == network, str(i, "asset") == asset { add(str(i, "amount")) }
-            addFee(Fee(e["fee"]), defaultNetwork: str(i, "network"))
+            addFee(Fee(e["maxFee"]), entryNetwork: str(i, "network"))
         }
         for e in ledger where inWindow(e, since: since) {
             switch str(e, "kind") {
             case "payment":
                 let i = e["intent"]
                 if str(i, "network") == network, str(i, "asset") == asset { add(str(i, "amount")) }
-                addFee(Fee(e["fee"]), defaultNetwork: str(i, "network"))
+                addFee(Fee(e["fee"]), entryNetwork: str(i, "network"))
             case "fee":
                 if str(e, "network") == network, str(e, "asset") == asset { add(str(e, "amount")) }
             case "received":
-                addFee(Fee(e["fee"]), defaultNetwork: str(e, "network"))
+                addFee(Fee(e["fee"]), entryNetwork: str(e, "network"))
             default: break
             }
         }
@@ -140,20 +141,19 @@ public func evaluate(identity: JSON, policy: JSON?, intent: JSON, ledger: [JSON]
 
 /// The fee rule of SPEC 3.2, checked after evaluation (4.4 `FEES_NOT_ALLOWED`).
 ///
-/// `maxFee` is the adapter's maximum fee for the action, or nil / "0" when the action cannot pay a fee.
-/// If it can, the mandate must have a limits entry for the fee's network and asset, and the fee (plus the
-/// payment amount when it is in the same asset) must fit under both `maxPerPayment` and what remains of
-/// `maxPerPeriod`. Returns true when the action is allowed.
-public func feesAllowed(policy: JSON, ledger: [JSON], now: Timestamp, network: String, maxFee: Fee?,
+/// `maxFee` is the adapter's maximum fee for the action on `network`, or nil when the network has no fees.
+/// A fee greater than zero is allowed only if the mandate is valid, `network` is in `networks`, a limits
+/// entry for (`network`, fee asset) exists, and `spent` + `maxFee` (+ the payment amount when the payment
+/// is in the fee's asset) <= `maxPerPeriod`. `maxPerPayment` and `approvalAbove` do not apply to fees.
+public func feesAllowed(policy: JSON?, identity: JSON, ledger: [JSON], now: Timestamp, network: String, maxFee: Fee?,
                         paymentAsset: String?, paymentAmount: String?) -> Bool {
     guard let fee = maxFee, fee.amount != "0" else { return true }
-    let feeNetwork = fee.network ?? network
-    guard let limit = limitEntry(policy, network: feeNetwork, asset: fee.asset),
-          let perPayment = str(limit, "maxPerPayment"), let perPeriod = str(limit, "maxPerPeriod"),
-          let period = limit["periodSeconds"]?.intValue else { return false }
+    guard let p = policy, policyValid(p, identity: identity, now: now),
+          p["networks"]?.arrayValue?.contains(.string(network)) == true,
+          let limit = limitEntry(p, network: network, asset: fee.asset),
+          let perPeriod = str(limit, "maxPerPeriod"), let period = limit["periodSeconds"]?.intValue else { return false }
     var outflow = fee.amount
-    if feeNetwork == network, paymentAsset == fee.asset, let a = paymentAmount { outflow = Amount.add(outflow, a) }
-    if Amount.compare(outflow, perPayment) > 0 { return false }
-    let spent = LedgerView.spent(ledger, network: feeNetwork, asset: fee.asset, since: now.adding(seconds: -period))
+    if paymentAsset == fee.asset, let a = paymentAmount { outflow = Amount.add(outflow, a) }
+    let spent = LedgerView.spent(ledger, network: network, asset: fee.asset, since: now.adding(seconds: -period))
     return Amount.compare(Amount.add(spent, outflow), perPeriod) <= 0
 }

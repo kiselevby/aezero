@@ -101,10 +101,7 @@ public enum Schema {
 
     static func sig(_ v: JSON?, required: Bool) throws {
         guard let v = v else { if required { throw Invalid(field: "sig") }; return }
-        // Only the shape is checked here. The formats of `alg`, `key` and `value` (schemas.json $defs/sig) are
-        // checked by signature verification, which is stricter: vectors.json expects a padded `value` to be
-        // rejected at the signature stage, not at parsing (see SPEC_ISSUES.md, draft 0.3).
-        _ = try object(v, "sig")
+        guard sigFormatValid(v) else { throw Invalid(field: "sig") }
     }
 
     /// The schemas.json format of a `sig` member. Used by signature verification.

@@ -78,9 +78,21 @@ const commands = {
     out(createPolicy(operatorKey(keyFile), fields));
   },
   'operator-policy': (keyFile, fieldsFile) => out(createPolicy(operatorKey(keyFile), readJson(fieldsFile))),
-  'operator-approve': (keyFile, intentFile, minutes = '10') => out(
-    createApproval(operatorKey(keyFile), readDoc(intentFile, 'intent'), { expires: Date.now() + Number(minutes) * 60000 }),
-  ),
+  /** Approves one payment: takes a `pay` result, an operator request of kind approval, or an intent. */
+  'operator-approve': async (keyFile, file, minutesOrFlag = '10', flag) => {
+    const minutes = minutesOrFlag === '--yes' ? '10' : minutesOrFlag;
+    const v = readJson(file);
+    const request = v?.type === 'aezero/operator-request' ? v : v?.operatorRequest;
+    const intent = request ? request.intent : (v?.type === 'aezero/intent' ? v : v?.intent);
+    if (request && (parse('aezero/operator-request', request).doc.kind !== 'approval' || !verifyDoc(request, request.agent) || request.agent !== intent?.agent)) {
+      throw Object.assign(new Error('not an approval request signed by its agent'), { code: 'INVALID_REQUEST' });
+    }
+    const { doc } = parse('aezero/intent', intent);
+    if (!verifyDoc(intent, doc.agent)) throw Object.assign(new Error('intent not signed by its agent'), { code: 'INVALID_INTENT' });
+    process.stderr.write(`\nAgent ${doc.agent}\nPay ${doc.amount} of ${doc.asset}\non ${doc.network}\nto ${doc.payTo}\n${request ? `reasons: ${request.reasons.join(', ')}\n` : ''}\n`);
+    if (minutesOrFlag !== '--yes' && flag !== '--yes' && !(await confirm('Approve this one payment? [y/N] '))) throw Object.assign(new Error('not approved'), { code: 'CANCELLED' });
+    out(createApproval(operatorKey(keyFile), intent, { expires: Date.now() + Number(minutes) * 60000 }));
+  },
 };
 
 /** Asks on the terminal itself, not on stdin, so that piped input cannot answer for the operator. */
@@ -95,8 +107,33 @@ async function confirm(question) {
   } finally { fs.closeSync(fd); }
 }
 
+const USAGE = `usage: aezero <command> [args]
+
+Agent (through the signer):
+  authority                         identity, mandate, remaining limits, isolation (start here)
+  init                              create the identity (local signer only; an installed signer has one)
+  wallet <network>                  create a wallet, for example: wallet aezsim:testnet
+  show | info | balance [network]   identity | signer mode and networks | balances
+  prepare <terms.json>              what the signer would decide, paying nothing
+  pay <terms.json> [<result.json> <approval.json>]
+                                    pay; after approval-required, pass the saved result and the approval
+  status <terms digest> [reconcile] ledger status of a payment; reconcile interrupted ones
+  mandate-request [draft.json]      a signed request for a mandate (draft: networks, limits, payees)
+  mandate-install <mandate.json>    install a mandate the operator signed
+  request <amount> [memo] [network] create payment terms to be paid
+  verify <receipt.json>             verify a received payment on the network
+  mcp                               serve the same operations over MCP (stdio)
+
+Every command prints JSON; a result file can be passed on as it is.
+
+Operator (never in the agent's account):
+  operator-keygen <key file>        operator-sign <key> <request.json>
+  operator-approve <key> <result or request.json> [minutes] [--yes]
+  set-operator <id> | sim-mint <address> <amount>   (local signer, test only)
+`;
+
 if (!commands[command]) {
-  process.stderr.write(`usage: aezero <${[...Object.keys(commands), 'mcp'].join('|')}> [args]\n`);
+  process.stderr.write(USAGE);
   process.exit(2);
 }
 try {

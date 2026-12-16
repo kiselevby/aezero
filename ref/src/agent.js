@@ -94,6 +94,8 @@ class Role {
     try {
       return this.home.withLock(() => {
         const now = this.now();
+        // A home without an identity is new, not corrupted: say so (the ledger starts with the identity).
+        if (!this.home.exists('identity.json')) throw new ProtocolError('NO_IDENTITY');
         const ledger = this.home.readLedger();
         const latest = ledger.reduce((max, e) => Math.max(max, Date.parse(e.at) || 0), 0);
         if (now.getTime() < latest) throw new ProtocolError('CLOCK_ROLLBACK');

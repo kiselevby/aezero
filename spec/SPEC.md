@@ -150,7 +150,7 @@ The mandate is an `aezero/policy` document signed by the operator key named in t
 - If several `limits` entries match a network and asset, the first one is used. A payment whose network and asset have no entry is denied.
 - `approvalAbove` is optional. Payments above it need an approval (3.4) even when within the other limits.
 - A signer installs a mandate only if it is schema-valid, signed by the identity's operator, for this agent, and current (the current time is in `[issued, expires)`); otherwise it refuses with `INVALID_POLICY`. It also refuses, with `STALE_MANDATE`, a mandate whose `issued` is not later than that of the installed one, expired or not. The operator narrows or revokes authority by signing a newer mandate.
-- **Everything that leaves the signer's wallets counts against the mandate:** payments, contributions, and network fees. Fees count against the limit entry for the action's network and the fee's asset (usually `native`). An action whose maximum fee is greater than zero is refused (`FEES_NOT_ALLOWED`) unless the mandate is valid, the network is in `networks`, that entry exists, and `spent` + `maxFee` (+ the payment `amount` when the payment is in the fee's asset) ≤ `maxPerPeriod`, with `spent` as in 3.3 step 6. `maxPerPayment` and `approvalAbove` do not apply to fees. A network without fees needs no entry.
+- **Everything that leaves the signer's wallets counts against the mandate:** payments, contributions, and network fees. Fees count against the limit entry for the action's network and the fee's asset (usually `native`). An action whose maximum fee is greater than zero is refused (`FEES_NOT_ALLOWED`) unless the mandate is valid, the network is in `networks`, that entry exists, and `spent` + `maxFee` (+ the payment `amount` when the payment is in the fee's asset) ≤ `maxPerPeriod`, with `spent` as in 3.3 step 6. `maxPerPayment` and `approvalAbove` do not apply to fees. A network without fees needs no entry. A payee that settles payments itself (4.5) pays the fee, so its own mandate must cover fees on that network.
 
 ### 3.3 Intent and evaluation
 
@@ -225,7 +225,7 @@ The agent asks its operator for something with one document. The operator may re
 | `funding` | `network`, `asset`, `address`, `amount`, `reason` | send funds to this wallet |
 | `mandate` | `draft` (the fields of a mandate, unsigned), `wallets` | review this proposed mandate and sign it |
 
-- `funding.amount` is the payment amount that could not be paid. `mandate.draft` holds mandate fields without `type`, `v` and `sig`; when present, `draft.agent` equals `agent`. `wallets` is a copy of the identity's wallets.
+- A request with an unknown `kind` is rejected. `funding.amount` is the payment amount that could not be paid. `mandate.draft` holds mandate fields without `type`, `v` and `sig`; when present, `draft.agent` equals `agent`. `wallets` is a copy of the identity's wallets.
 - An operator request is only a request. It grants nothing until the operator signs a mandate or an approval. Its content was produced by the agent: an operator tool MUST verify the request's signature and, for `approval`, the intent's signature by `agent`, and MUST show the operator the intent's `network`, `asset`, `amount` and `payTo` before signing.
 
 ### 3.5 Ledger

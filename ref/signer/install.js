@@ -173,11 +173,12 @@ function main() {
   const config = writeConfig(o, ids);
   ensureState(ids);
   if (o.simState) {
-    // A simulated network shared with other local parties (for example a test payee). It moves
-    // no value and has no integrity: anyone may write it. Never use it for anything else.
+    // A simulated network that other local parties (for example a test payee) can read but
+    // only the signer writes, so that its record of transfers cannot be forged by the agent.
     fs.mkdirSync(path.dirname(o.simState), { recursive: true, mode: 0o755 });
     if (!fs.existsSync(o.simState)) fs.writeFileSync(o.simState, JSON.stringify({ balances: {}, txs: {} }));
-    fs.chmodSync(o.simState, 0o666);
+    fs.chownSync(o.simState, ids.uid, ids.gid);
+    fs.chmodSync(o.simState, 0o644);
   }
   const operator = ensureOperatorKey();
   const networks = ['aezsim:testnet', ...(o.baseSepolia ? ['eip155:84532'] : [])];

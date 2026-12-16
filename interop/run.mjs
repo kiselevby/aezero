@@ -63,10 +63,10 @@ const v1 = nodePayee.verifyReceipt(paid1.receipt);
 check('Node verifies the py receipt against the shared network', v1.ok, v1);
 check('Node rejects a replay of the py receipt', nodePayee.verifyReceipt(paid1.receipt).code === 'REPLAY');
 
-// 1b. Python pays a whole 402 body.
-const req1b = nodePayee.request({ network: SIM_NETWORK, amount: '10' });
-const paid1b = py('pay', '--home', pyHome, '--state', state, '--request', file('body.json', { extensions: { aezero: { protocol: 'aezero/1', request: req1b } }, other: 'ignored' }));
-check('py pays from a raw 402 body', paid1b.status === 'paid' && nodePayee.verifyReceipt(paid1b.receipt).ok, paid1b);
+// 1b. Python pays terms received as raw JSON text.
+const req1b = nodePayee.request({ network: SIM_NETWORK, amount: '10', memo: 'raw' });
+const paid1b = py('pay', '--home', pyHome, '--state', state, '--request', file('raw.json', req1b));
+check('py pays terms received as raw JSON', paid1b.status === 'paid' && nodePayee.verifyReceipt(paid1b.receipt).ok, paid1b);
 
 // 2. Node pays, Python verifies.
 nodeHome.writeJson('policy.json', createPolicy(nodeOperator, policyFields(nodeId.id)));
@@ -92,8 +92,8 @@ node2Home.writeJson('policy.json', n2Policy);
 const req3 = py('request', '--home', pyHome, '--amount', '400', '--ttl', '600');
 const ask = n2Signer.pay(req3);
 check('Node agent under a py-signed policy needs approval above threshold', ask.status === 'approval-required', ask);
-const approval = py('operator-approve', '--key', pyOpKey, '--intent', file('intent3.json', ask.approvalRequest?.intent), '--expires', '2026-01-10T00:10:00Z');
-const paid3 = n2Signer.pay(req3, { intent: ask.approvalRequest?.intent, approval });
+const approval = py('operator-approve', '--key', pyOpKey, '--intent', file('intent3.json', ask.intent), '--expires', '2026-01-10T00:10:00Z');
+const paid3 = n2Signer.pay(req3, { intent: ask.intent, approval });
 check('py-signed approval authorizes the Node payment', paid3.status === 'paid', paid3);
 check('py verifies it', py('verify', '--home', pyHome, '--state', state, '--receipt', file('rcpt3.json', paid3.receipt)).ok === true);
 

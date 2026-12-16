@@ -6,6 +6,7 @@
  *   status                      identity, wallets, isolation, and what remains of each limit
  *   mandate [days]              sign the default test-network mandate and install it
  *   approve <operator-request>  approve one payment (prints the approval for the agent)
+ *   sim-mint <amount>           test faucet: credit the signer's simulated-network wallet
  */
 import fs from 'node:fs';
 import { keyFromSeed, createPolicy, createApproval, parse, verifyDoc } from '../src/index.js';
@@ -33,6 +34,7 @@ const commands = {
     const policy = signDefaultMandate({ days: Number(days) });
     out(policy ? { installed: true, expires: policy.expires } : { installed: false });
   },
+  'sim-mint': (amount) => out(runAsSigner({ op: 'sim-mint', amount })),
   approve: (file) => {
     const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
     const request = doc.type === 'aezero/operator-request' ? doc : null;

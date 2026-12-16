@@ -35,6 +35,13 @@ try {
     out({ ok: true, identity: signer.identity() });
   } else if (input.op === 'install-mandate') {
     out({ ok: true, result: signer.installMandate(input.policy) });
+  } else if (input.op === 'sim-mint') {
+    // Test faucet of the simulated network: credits the signer's own wallet. Operator only.
+    const wallet = signer.identity().wallets.find((w) => w.network === 'aezsim:testnet');
+    const sim = adapters.find((a) => a.name === 'sim-ledger');
+    if (!wallet || !sim || !/^[1-9][0-9]{0,30}$/.test(String(input.amount))) throw Object.assign(new Error('cannot mint'), { code: 'INVALID_ARGUMENTS' });
+    sim.mint(wallet.address, 'native', String(input.amount));
+    out({ ok: true, minted: String(input.amount), address: wallet.address, balance: sim.balance('aezsim:testnet', wallet.address, 'native').toString() });
   } else if (input.op === 'status') {
     out({ ok: true, identity: signer.identity(), authority: signer.authority() });
   } else {

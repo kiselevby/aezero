@@ -4,7 +4,9 @@
 
 **AEZERO 0.1.x is experimental. Use it on test networks only. It has not been audited by anyone outside the project. Never use it with real funds.**
 
-**AEZERO 0.2.0-beta (in development, unreleased) is also test networks only and also unaudited.** It adds an optional adapter for USDC on Base Sepolia and an optional x402 binding. The adapter refuses Base mainnet, and a test checks this.
+**AEZERO 0.2.0-beta (pre-release 0.2.0-beta.0) is also test networks only and also unaudited.** It adds an optional adapter for USDC on Base Sepolia and an optional x402 binding. The adapter refuses Base mainnet, and a test checks this.
+
+**AEZERO 0.3.0-beta (pre-release 0.3.0-beta.0) is also test networks only and also unaudited.** It adds an isolated signer: keys, ledger and mandate are held by a separate system account that the agent cannot read or write, and the agent reaches it through one entry (`spec/SPEC.md` 3.6, `ref/signer/README.md`). This isolation was checked only by an internal access audit and regression tests in a disposable Linux VM. It has had no independent review and no adversarial test. Only Linux was tested; the macOS installer is experimental. Main networks stay refused until, at least, an independent review of the signer isolation.
 
 - No adapter for any main network is included. The included adapters refuse main networks, and a test checks this.
 - The included Stellar adapter refuses any network but the Stellar test network. It checks the node's network passphrase, and the testnet network id is fixed inside every signature.
@@ -25,7 +27,8 @@ A receipt says "I paid". It is signed by whoever presents it, and nothing ties i
 See `spec/THREAT_MODEL.md` (residual risks) and `VALIDATION.md` (sections 6–8). In short:
 
 - A compromised host can read keys.
-- The reference signer runs in the same process as its caller.
+- The reference signer runs in the same process as its caller. This holds for 0.1.x, 0.2.0-beta, and the local mode of 0.3 (`AEZERO_SIGNER=local`). The isolated signer of 0.3 runs under its own account; it is reported as `verified` only for an agent under a standard account, and an agent with administrator rights defeats it.
+- 0.3 isolated signer: `sudo` resolves the host's name on every call, so broken name resolution slows every payment (it still fails safe). See `VALIDATION.md`, "Draft 0.3", for the remaining risks.
 - Recovering a stale lock has a narrow race.
 - Testnet resets erase the history needed to check older receipts.
 - Base Sepolia adapter (0.2.0-beta): an RPC endpoint can lie about outcomes or withhold transactions; USDC has an issuer that can pause or blacklist; signed authorizations can be front-run (griefing, not theft). See T27–T34.

@@ -1226,6 +1226,101 @@
         }
       },
       {
+        "name": "pending again after an abort of the same intent counts",
+        "now": "2026-01-10T00:00:00Z",
+        "isolated": false,
+        "intent": {
+          "type": "aezero/intent",
+          "v": 1,
+          "id": "YYYYYYYYYYYYYYYYYYYYYY",
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "request": "sha256:456d3e85bc9808fec6fae22a058d01b72dcbdd5ccf54292285d03f01aedb5588",
+          "network": "aezsim:testnet",
+          "asset": "native",
+          "amount": "400",
+          "payTo": "aezsim10000000000000000000000000000000000000000",
+          "created": "2026-01-10T00:00:00Z",
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+            "value": "BOkQKg_MmQqjymszOepoHy_sWWNGZhHgCvbUGHqFttbFDscC1fqFjq2CQhn9JKDkIs2jD1b1VYtOMogxHw-mDQ"
+          }
+        },
+        "policy": {
+          "type": "aezero/policy",
+          "v": 1,
+          "agent": "aez:ed25519:10Xtpnl2HtBydhzWubSCgENUk3-dpAw_OSlzNe7QZto",
+          "issued": "2026-01-01T00:00:00Z",
+          "expires": "2026-02-01T00:00:00Z",
+          "mainnet": false,
+          "networks": [
+            "aezsim:testnet",
+            "eip155:1"
+          ],
+          "limits": [
+            {
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "maxPerPayment": "1000",
+              "maxPerPeriod": "1500",
+              "periodSeconds": 86400,
+              "approvalAbove": "500"
+            },
+            {
+              "network": "eip155:1",
+              "asset": "native",
+              "maxPerPayment": "1",
+              "maxPerPeriod": "1",
+              "periodSeconds": 86400
+            }
+          ],
+          "payees": [
+            "aezsim10000000000000000000000000000000000000000"
+          ],
+          "sig": {
+            "alg": "ed25519",
+            "key": "aez:ed25519:x79uAkmAZsjMi_OCQfuZbN2poYjCaYrQLuiaw8kNFcw",
+            "value": "WDen1pWlqqzCOEQiDLl53qbgxHLBZuNcu4wyUroTZr5IyejXxAHUqnO00CkpY1QYDImmWxf6ut6qYf815laMDw"
+          }
+        },
+        "ledger": [
+          {
+            "at": "2026-01-09T12:00:00Z",
+            "kind": "pending",
+            "intent": {
+              "id": "P1",
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "amount": "1200"
+            }
+          },
+          {
+            "at": "2026-01-09T12:01:00Z",
+            "kind": "aborted",
+            "intent": {
+              "id": "P1"
+            },
+            "reason": "NOT_SETTLED"
+          },
+          {
+            "at": "2026-01-09T12:02:00Z",
+            "kind": "pending",
+            "intent": {
+              "id": "P1",
+              "network": "aezsim:testnet",
+              "asset": "native",
+              "amount": "1200"
+            }
+          }
+        ],
+        "expected": {
+          "decision": "deny",
+          "reasons": [
+            "OVER_PERIOD_LIMIT"
+          ]
+        }
+      },
+      {
         "name": "fees count",
         "now": "2026-01-10T00:00:00Z",
         "isolated": false,

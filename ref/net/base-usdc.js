@@ -313,6 +313,13 @@ export function createBaseUsdc({
       return null;
     },
 
+    /** Whether the chain already applied this authorization, whoever submitted it. Throws if unreadable. */
+    authorizationUsed({ network: net, authorization: auth }) {
+      if (net !== network) throw fail('UNSUPPORTED_NETWORK');
+      checkNetwork();
+      return authorizationUsed(auth.from, auth.nonce);
+    },
+
     /** Reads a settled transfer bound to `reference` from the chain, or null. */
     confirm({ network: net, tx, reference }) {
       if (net !== network || !/^0x[0-9a-f]{64}$/.test(tx ?? '')) return null;

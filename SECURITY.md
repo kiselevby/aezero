@@ -22,6 +22,10 @@ A receipt says "I paid". It is signed by whoever presents it, and nothing ties i
 
 **Status in 0.2.0-beta:** payments made through a payer-binding adapter (SPEC §4.3), currently the Base Sepolia USDC adapter, are bound to the payer's identity key on the network, so a receipt presented under any other identity fails verification. The limitation above still applies in full to the Stellar testnet adapter, to `aezsim:testnet`, and to x402 payments received without an AEZERO payment proof.
 
+## Known limitation: payments without a receipt
+
+A payee that accepts plain x402 payments (no AEZERO receipt) cannot tell who presents an authorization. It refuses one that the network has already applied. It cannot recognise one copied from a transaction that is still pending. A payee that needs that protection accepts only payments with a receipt (`allowUnbound: false`).
+
 ## Other residual risks
 
 See `spec/THREAT_MODEL.md` (residual risks) and `VALIDATION.md` (sections 6–8). In short:

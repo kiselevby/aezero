@@ -256,3 +256,18 @@ Nothing in this section is published. The sections above describe released versi
 6. The owner approves the release. **Not given.**
 
 Mainnet is a separate decision and needs, at least, an independent review of the signer isolation.
+
+## Fixes after 0.3.0-beta.0 (unreleased)
+
+A second internal adversarial audit of 0.3.0-beta.0 (2026-12-31) found four high-severity defects in the reference implementation. It was internal, so it does not replace an independent audit, and it did not cover the isolated signer (`ref/signer`) as an area. All four are fixed, with regression tests in `ref/test/audit-fixes.test.js`.
+
+| # | Finding | Fix |
+|---|---|---|
+| 1 | A payment that reused the intent of an aborted one was not counted against the mandate, did not block a second payment, and was never reconciled. The code ignored the ledger order that SPEC 3.5 requires. The Python and Swift implementations were not affected | Order is respected; the same function now serves `payment.status`; a shared evaluation vector covers the case |
+| 2 | `aezero-operator approve` printed the agent's `reasons` unfiltered, so terminal codes could show another amount and payee. It also did not check who signed the intent | Both operator tools share one review function: signatures checked, only reason codes shown |
+| 3 | An authorization copied from the chain could be presented without a receipt for another request of the same price. The copier was served, and the payer's own receipt was then refused as a replay | Without a receipt, an authorization already used on the network is refused. Residual: copies of a still pending transaction (T26) |
+| 4 | One authorization presented for several requests while its settlement was open was credited to all of them by `reconcile()` | One authorization is accepted and credited for one request only |
+
+Checks: reference suite 137/137, Python 61/61, interoperability 18/18 (Python) and 15/15 (Swift), offline x402 interoperability 5/5. Not repeated: live runs on Base Sepolia and the isolation tests in a VM.
+
+**Still open from the same audit:** medium and low findings, among them network fees of reverted transactions that are not counted, a payee's fee budget that an unfunded client can exhaust, a mined revert that holds the signer lock for minutes, a Stellar node error that can turn an unknown outcome into an aborted one, and unsigned members inside `sig` that change a document's digest.

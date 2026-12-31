@@ -26,10 +26,19 @@ export function validPolicy(policyRaw, identity, nowMs) {
   return policy;
 }
 
-/** Pending payments with no `payment` or `aborted` entry for the same intent id (SPEC §3.5). */
+/**
+ * Pending payments with no later `payment` or `aborted` entry for the same intent id (SPEC §3.5).
+ * Order matters: an intent whose first attempt was aborted can be used again, and the new
+ * `pending` entry is open whatever happened before it.
+ */
 export function unresolvedPending(ledger) {
-  const resolved = new Set(ledger.filter((e) => e.kind === 'payment' || e.kind === 'aborted').map((e) => e.intent?.id));
-  return ledger.filter((e) => e.kind === 'pending' && !resolved.has(e.intent?.id));
+  const resolvedLater = new Set();
+  const open = [];
+  for (const e of ledger.toReversed()) {
+    if (e.kind === 'payment' || e.kind === 'aborted') resolvedLater.add(e.intent?.id);
+    else if (e.kind === 'pending' && !resolvedLater.has(e.intent?.id)) open.push(e);
+  }
+  return open.reverse();
 }
 
 /** Payee settlements still open: `settling` with no later `received` or `settle-aborted` for its reference. */

@@ -20,6 +20,8 @@
  *     -> { network, authorization, signature, blockHint } signs a payment the payee submits
  *   settle(home, { network, authorization, signature, blockHint }) -> { network, tx, fee }
  *   checkAuthorization(payment, { payTo, amount }) -> null | reason code (offline checks)
+ *   authorizationUsed(payment) -> boolean: whether the network already applied it; throws if
+ *     that cannot be read. Needed to accept payments without a receipt (SPEC §4.5)
  *   maxFee({ network }) -> { asset, amount }: the most one submission pays in fees
  *   sameAddress(network, a, b) -> boolean (default: exact comparison)
  * Settlements carry `fee: { asset, amount }`, the network fee paid by the submitter.
@@ -495,7 +497,11 @@ export class Payee extends Role {
     return this.guarded((now) => {
       const ledger = this.home.readLedger();
       const same = sameAddressCheck(this.adapters);
+      const credited = new Set();
       return openSettlements(ledger).map((s) => {
+        // Ledgers written before #accept checked this may hold one authorization for several requests: it
+        // is credited once, and that `received` entry closes the others.
+        if (credited.has(s.reference)) return { request: s.request, status: 'unresolved' };
         const issued = ledger.find((e) => e.kind === 'issued' && digest(e.request) === s.request);
         const adapter = adapterFor(this.adapters, s.network);
         let found = null;
@@ -513,6 +519,7 @@ export class Payee extends Role {
               at: isoTime(now), kind: 'received', network: s.network, request: s.request, tx: found.tx, reference: s.reference,
               payer: s.payer ?? null, bound: Boolean(s.payer), from: tx.from,
             });
+            credited.add(s.reference);
             return { request: s.request, status: 'received', tx: found.tx };
           }
           return { request: s.request, status: 'unresolved' };
@@ -555,9 +562,20 @@ export class Payee extends Role {
     const problem = adapter.checkAuthorization(payment, { payTo: request.payTo, amount: request.amount });
     if (problem) return { ok: false, code: problem };
     if (ledger.some((e) => e.kind === 'received' && (e.request === requestDigest || e.reference === auth.nonce))) return { ok: false, code: 'REPLAY' };
+    const open = openSettlements(ledger);
+    // One authorization pays for one request, also while its settlement is still open.
+    if (open.some((e) => e.reference === auth.nonce && e.request !== requestDigest)) return { ok: false, code: 'REPLAY' };
     // Another authorization for these terms is being settled. Retrying the same one is safe:
     // its nonce can be applied only once.
-    if (openSettlements(ledger).some((e) => e.request === requestDigest && e.reference !== auth.nonce)) return { ok: false, code: 'PAYMENT_PENDING' };
+    if (open.some((e) => e.request === requestDigest && e.reference !== auth.nonce)) return { ok: false, code: 'PAYMENT_PENDING' };
+    // Without a receipt nothing ties the authorization to whoever presents it. Once applied it is
+    // public on the network, so one that was used before this payee first tried it proves nothing.
+    if (payer === null && !open.some((e) => e.reference === auth.nonce)) {
+      if (typeof adapter.authorizationUsed !== 'function') return { ok: false, code: 'RECEIPT_REQUIRED' };
+      let used;
+      try { used = adapter.authorizationUsed(payment); } catch { return { ok: false, code: 'NETWORK_UNAVAILABLE' }; }
+      if (used) return { ok: false, code: 'AUTHORIZATION_ALREADY_USED' };
+    }
     // Submitting pays a network fee from this agent's wallet: the mandate must cover it.
     const maxFee = maxFeeOf(adapter, request.network);
     const feeProblem = checkFee({

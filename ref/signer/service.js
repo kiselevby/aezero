@@ -7,6 +7,7 @@
  * Each operation takes one JSON object and returns one JSON value.
  */
 import { createIdentity, loadIdentity, parse, digest, ProtocolError, Signer, Payee } from '../src/index.js';
+import { unresolvedPending } from '../src/authority.js';
 
 export class ServiceError extends Error {
   constructor(code, message) { super(message ?? code); this.code = code; }
@@ -78,9 +79,8 @@ export async function createService({ home, adapters, now = () => new Date(), is
       const reconciled = reconcile ? { asPayer: signer.reconcile(), asPayee: payee.reconcile() } : undefined;
       const ledger = home.readLedger();
       const mine = ledger.filter((e) => e.intent?.request === request);
-      const resolved = new Set(ledger.filter((e) => e.kind === 'payment' || e.kind === 'aborted').map((e) => e.intent?.id));
       const paid = ledger.find((e) => e.kind === 'payment' && e.intent?.request === request);
-      const pending = mine.some((e) => e.kind === 'pending' && !resolved.has(e.intent?.id));
+      const pending = unresolvedPending(ledger).some((e) => e.intent?.request === request);
       const aborted = ledger.some((e) => e.kind === 'aborted' && mine.some((m) => m.intent?.id === e.intent?.id));
       const asPayer = paid ? 'paid' : pending ? 'pending' : aborted ? 'aborted' : 'none';
       const issued = ledger.some((e) => e.kind === 'issued' && digest(e.request) === request);

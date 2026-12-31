@@ -9,7 +9,8 @@
  *   sim-mint <amount>           test faucet: credit the signer's simulated-network wallet
  */
 import fs from 'node:fs';
-import { keyFromSeed, createPolicy, createApproval, parse, verifyDoc } from '../src/index.js';
+import { keyFromSeed, createPolicy, createApproval } from '../src/index.js';
+import { reviewApproval } from './approval.js';
 import { defaultMandate, describeMandate } from './mandate.js';
 import { OPERATOR_KEY, requireRoot, runAsSigner, confirm, fail } from './host.js';
 
@@ -37,11 +38,8 @@ const commands = {
   'sim-mint': (amount) => out(runAsSigner({ op: 'sim-mint', amount })),
   approve: (file) => {
     const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const request = doc.type === 'aezero/operator-request' ? doc : null;
-    const intent = request ? request.intent : doc;
-    if (request && (parse('aezero/operator-request', request).doc.kind !== 'approval' || !verifyDoc(request, request.agent))) throw fail('INVALID_REQUEST');
-    parse('aezero/intent', intent);
-    process.stderr.write(`\nPay ${intent.amount} of ${intent.asset}\non ${intent.network}\nto ${intent.payTo}\n${request ? `reasons: ${request.reasons.join(', ')}\n` : ''}\n`);
+    const { intent, text } = reviewApproval(doc);
+    process.stderr.write(`\n${text}\n\n`);
     if (!confirm('Approve this one payment? [y/N] ')) return out({ approved: false });
     return out(createApproval(operatorKey(), intent, { expires: Date.now() + 10 * 60000 }));
   },

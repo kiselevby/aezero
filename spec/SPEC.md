@@ -226,7 +226,7 @@ The agent asks its operator for something with one document. The operator may re
 | `mandate` | `draft` (the fields of a mandate, unsigned), `wallets` | review this proposed mandate and sign it |
 
 - A request with an unknown `kind` is rejected. `funding.amount` is the payment amount that could not be paid. `mandate.draft` holds mandate fields without `type`, `v` and `sig`; when present, `draft.agent` equals `agent`. `wallets` is a copy of the identity's wallets.
-- An operator request is only a request. It grants nothing until the operator signs a mandate or an approval. Its content was produced by the agent: an operator tool MUST verify the request's signature and, for `approval`, the intent's signature by `agent`, and MUST show the operator the intent's `network`, `asset`, `amount` and `payTo` before signing, outside the signed output (for example on a terminal's error stream or in a dialog). Signing only for agents it operates is the operator's responsibility. `reasons` SHOULD be the reason codes of 3.3 and 4.4.
+- An operator request is only a request. It grants nothing until the operator signs a mandate or an approval. Its content was produced by the agent: an operator tool MUST verify the request's signature and, for `approval`, that the intent names the same `agent` and is signed by it, and MUST show the operator the intent's `network`, `asset`, `amount` and `payTo` before signing, outside the signed output (for example on a terminal's error stream or in a dialog). Signing only for agents it operates is the operator's responsibility. `reasons` SHOULD be the reason codes of 3.3 and 4.4. An operator tool MUST NOT display any text of the request that could be mistaken for the tool's own output, such as control characters or free text in `reasons`.
 
 ### 3.5 Ledger
 
@@ -401,10 +401,12 @@ Some networks let a payer sign a transfer authorization that anyone can submit (
    - value equal to `amount`;
    - `validAfter` ≤ now;
    - `validBefore` − now ≥ the adapter's settlement margin (at least 10 s);
-4. check that neither these terms nor this nonce were accepted before, and that no settlement of these terms is in progress;
+4. check that neither these terms nor this nonce were accepted before, that no settlement of these terms is in progress, and that this nonce is not being settled for other terms. One authorization is credited to one set of terms only, also when open settlements are resolved later;
 5. check that its mandate covers the maximum fee (3.2). It then appends `settling`, **then** submits.
 
    It appends `settle-aborted` only if the authorization can no longer apply: the signature is invalid, or the window has closed and the authorization is unused. A failure before sending (no fee balance, fee cap, network error) is not enough, because anyone holding the authorization may still submit it. If someone else submitted it first, the transfer still went to `payTo`: confirm it and accept it.
+
+   **Without a receipt** (an anonymous payment, for example from a plain x402 client), steps 1 and 2 cannot be done, and nothing ties the authorization to whoever presents it. An applied authorization is public. The payee MUST therefore check on the network, before it appends `settling`, that the authorization is unused, and refuse it if it was used or if this cannot be read. Only a use that happens after the payee's own attempt began is accepted. An authorization that is public but not yet applied (a pending transaction) can still be copied: a payee that needs protection from that requires a receipt.
 6. Confirm the transfer (4.6 step 3), then append `received` with the fee it paid.
 
 If the outcome of step 5 is unknown, `settling` stays open. It is resolved later in the same way as a pending payment.

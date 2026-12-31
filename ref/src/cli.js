@@ -15,6 +15,7 @@ import {
   verifyDoc,
 } from './index.js';
 import { connect } from '../signer/client.js';
+import { reviewApproval } from '../signer/approval.js';
 import { defaultMandate, describeMandate } from '../signer/mandate.js';
 
 const [command, ...args] = process.argv.slice(2);
@@ -83,13 +84,8 @@ const commands = {
     const minutes = minutesOrFlag === '--yes' ? '10' : minutesOrFlag;
     const v = readJson(file);
     const request = v?.type === 'aezero/operator-request' ? v : v?.operatorRequest;
-    const intent = request ? request.intent : (v?.type === 'aezero/intent' ? v : v?.intent);
-    if (request && (parse('aezero/operator-request', request).doc.kind !== 'approval' || !verifyDoc(request, request.agent) || request.agent !== intent?.agent)) {
-      throw Object.assign(new Error('not an approval request signed by its agent'), { code: 'INVALID_REQUEST' });
-    }
-    const { doc } = parse('aezero/intent', intent);
-    if (!verifyDoc(intent, doc.agent)) throw Object.assign(new Error('intent not signed by its agent'), { code: 'INVALID_INTENT' });
-    process.stderr.write(`\nAgent ${doc.agent}\nPay ${doc.amount} of ${doc.asset}\non ${doc.network}\nto ${doc.payTo}\n${request ? `reasons: ${request.reasons.join(', ')}\n` : ''}\n`);
+    const { intent, text } = reviewApproval(request ?? (v?.type === 'aezero/intent' ? v : v?.intent));
+    process.stderr.write(`\n${text}\n\n`);
     if (minutesOrFlag !== '--yes' && flag !== '--yes' && !(await confirm('Approve this one payment? [y/N] '))) throw Object.assign(new Error('not approved'), { code: 'CANCELLED' });
     out(createApproval(operatorKey(keyFile), intent, { expires: Date.now() + Number(minutes) * 60000 }));
   },

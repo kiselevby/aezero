@@ -6,7 +6,8 @@
  *
  * Knobs: `dropSends` (the node accepts a transaction but never includes it),
  * `holdSends` (transactions wait in a mempool until `mine()`), `advancePerRead` (seconds
- * the clock moves on every block read, so polling loops make progress).
+ * the clock moves on every block read, so polling loops make progress), `beforeExecute` (called
+ * once when a transaction was accepted but not yet applied: lets a test win that race).
  */
 import * as evm from '../net/evm.js';
 import { NETWORKS, BASE_SEPOLIA } from '../net/base-usdc.js';
@@ -35,7 +36,7 @@ const num = (b) => (b.length ? BigInt(evm.hex(b)) : 0n);
 export function createFakeChain({ start = 1_800_000_000, advancePerRead = 5 } = {}) {
   const state = {
     time: start, block: 1000n, usdc: new Map(), eth: new Map(), used: new Set(), nonces: new Map(),
-    receipts: new Map(), blocks: [], mempool: [], dropSends: false, holdSends: false, offline: false, onReceiptQuery: null, sent: [], calls: [],
+    receipts: new Map(), blocks: [], mempool: [], dropSends: false, holdSends: false, offline: false, onReceiptQuery: null, beforeExecute: null, sent: [], calls: [],
   };
   const domain = { ...cfg.domain, chainId: cfg.chainId, verifyingContract: cfg.usdc };
   const key = (a) => evm.checksumAddress(a);
@@ -157,6 +158,7 @@ export function createFakeChain({ start = 1_800_000_000, advancePerRead = 5 } = 
       state.sent.push(raw);
       if (state.dropSends) { if (state.offlineAfterSend) state.offline = true; return hash; }
       if (state.holdSends) { state.mempool.push(raw); if (state.offlineAfterSend) state.offline = true; return hash; }
+      if (state.beforeExecute) { const f = state.beforeExecute; state.beforeExecute = null; f(raw); }
       execute(raw);
       if (state.offlineAfterSend) state.offline = true;
       return hash;
@@ -165,7 +167,8 @@ export function createFakeChain({ start = 1_800_000_000, advancePerRead = 5 } = 
       if (state.onReceiptQuery) { const f = state.onReceiptQuery; state.onReceiptQuery = null; f(hash); }
       return state.receipts.get(hash) ?? null;
     },
-    eth_getLogs: ([{ topics }]) => [...state.receipts.values()].flatMap((r) => r.logs)
+    eth_getLogs: ([{ topics, fromBlock, toBlock }]) => [...state.receipts.values()].flatMap((r) => r.logs)
+      .filter((l) => BigInt(l.blockNumber) >= BigInt(fromBlock) && BigInt(l.blockNumber) <= BigInt(toBlock))
       .filter((l) => l.topics[0] === topics[0] && l.topics[1] === topics[1] && l.topics[2] === topics[2]),
   };
 

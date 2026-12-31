@@ -3,12 +3,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import {
   Home, createIdentity, setOperator, generateKey, createPolicy, createApproval, Signer, Payee, signDoc, digest,
+  parse, verifyDoc,
 } from '../src/index.js';
-import { unresolvedPending } from '../src/authority.js';
+import { unresolvedPending, checkApproval } from '../src/authority.js';
 import { createBaseUsdc, BASE_SEPOLIA, usdcAsset } from '../net/base-usdc.js';
+import { createStellarTestnet } from '../net/stellar.js';
+import { httpSync } from '../net/http-sync.js';
 import { paymentRequired, settlePayment, encodeHeader } from '../net/x402.js';
 import { createService } from '../signer/service.js';
 import { reviewApproval } from '../signer/approval.js';
@@ -20,8 +23,8 @@ const USDC = usdcAsset(BASE_SEPOLIA);
 const PRICE = '1000000';
 const iso = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z');
 
-function world() {
-  const chain = createFakeChain();
+function world(chainOptions) {
+  const chain = createFakeChain(chainOptions);
   const adapter = createBaseUsdc({ http: chain.http, now: chain.now, pollMs: 0 });
   const now = () => new Date(chain.now());
   const operator = generateKey();
@@ -197,4 +200,287 @@ test('both operator tools review requests in the same way', () => {
   assert.equal(spoofed.stderr.includes('\u001b'), false);
   assert.equal(run('operator-approve', keyFile, file('b.json', approvalRequest({ agent, requester: generateKey() })), '--yes').status, 1);
   assert.match(fs.readFileSync(new URL('../signer/operator.js', import.meta.url), 'utf8'), /reviewApproval\(/);
+});
+
+// --- Medium findings ------------------------------------------------------------------
+
+const nativeSpent = (agent) => agent.signer.authority().policy.limits.find((l) => l.asset === 'native').spentInPeriod;
+const START_ETH = 10n ** 16n;
+const burned = (w, agent) => (START_ETH - w.chain.ethOf(agent.address)).toString();
+const MAX_FEE = 50_000_000_000_000n;
+const drain = (w, address) => w.chain.state.usdc.set(evm.checksumAddress(address), 0n);
+const payAsPayee = (w, request = ask(w), validSeconds = 600) => {
+  const auth = w.buyer.signer.pay(request, { settle: 'payee', validSeconds });
+  assert.equal(auth.status, 'authorized');
+  return { request: digest(request), payment: auth.payment, receipt: auth.receipt };
+};
+
+test('a payee counts the fee of its own reverted transaction, at once and after the authorization expires', () => {
+  const w = world();
+  const offer = payAsPayee(w);
+  w.chain.state.beforeExecute = () => drain(w, w.buyer.address);
+  const r = w.seller.payee.acceptAuthorization(offer);
+  assert.equal(r.ok, false);
+  assert.notEqual(burned(w, w.seller), '0');
+  assert.equal(nativeSpent(w.seller), burned(w, w.seller));
+  w.chain.advance(700);
+  assert.equal(w.seller.payee.reconcile()[0].status, 'aborted');
+  assert.equal(nativeSpent(w.seller), burned(w, w.seller));
+});
+
+test('a mined revert ends the settlement attempt instead of polling until the authorization expires', () => {
+  const w = world();
+  const offer = payAsPayee(w, ask(w), 3600);
+  w.chain.state.beforeExecute = () => drain(w, w.buyer.address);
+  assert.equal(w.seller.payee.acceptAuthorization(offer).code, 'SETTLEMENT_UNRESOLVED');
+  assert.ok(w.chain.state.calls.filter((m) => m === 'eth_getTransactionReceipt').length <= 3);
+  assert.equal(w.seller.home.readLedger().some((e) => e.kind === 'settle-aborted'), false, 'it may still be submitted by others');
+});
+
+test('a payee that lost the race to another submitter still counts its own reverted transaction', () => {
+  const w = world();
+  const offer = payAsPayee(w);
+  w.chain.state.beforeExecute = () => submitAs(w, evm.generateSecretKey(), offer.payment);
+  const r = w.seller.payee.acceptAuthorization(offer);
+  assert.equal(r.ok, true);
+  assert.equal(r.fee.amount, burned(w, w.seller));
+  assert.equal(nativeSpent(w.seller), burned(w, w.seller));
+});
+
+test('the fee is counted when the node shows the transfer before the receipt, and bounded if it never shows it', () => {
+  for (const hiddenReads of [1, Infinity]) {
+    const w = world();
+    const offer = payAsPayee(w);
+    let hidden = 0;
+    let own = null;
+    const http = (url, options) => {
+      const { method, params } = JSON.parse(options.body);
+      const res = w.chain.http(url, options);
+      if (method === 'eth_sendRawTransaction') own = res.body.result;
+      if (method === 'eth_getTransactionReceipt' && params[0] === own && hidden < hiddenReads) { hidden++; res.body.result = null; }
+      return res;
+    };
+    const adapter = createBaseUsdc({ http, now: w.chain.now, pollMs: 0 });
+    new Payee({ home: w.seller.home, adapters: [adapter], now: w.now }).acceptAuthorization(offer);
+    const counted = BigInt(nativeSpent(w.seller));
+    if (hiddenReads === 1) assert.equal(counted.toString(), burned(w, w.seller));
+    else assert.ok(counted >= BigInt(burned(w, w.seller)) && counted < MAX_FEE, `${counted}`);
+  }
+});
+
+test('a payer counts the fee of its own reverted payment', () => {
+  const w = world();
+  w.chain.state.beforeExecute = () => drain(w, w.buyer.address);
+  assert.equal(w.buyer.signer.pay(ask(w)).status, 'unresolved');
+  assert.equal(nativeSpent(w.buyer), burned(w, w.buyer));
+  w.chain.advance(700);
+  assert.equal(w.buyer.signer.reconcile()[0].status, 'aborted');
+  assert.equal(nativeSpent(w.buyer), burned(w, w.buyer));
+});
+
+test('an attempt interrupted before its fee was known counts the maximum fee once resolved', () => {
+  const w = world();
+  // Submitted, then interrupted: only the entries written before remain.
+  const real = w.adapter.settle;
+  w.adapter.settle = (...args) => { real(...args); throw new Error('killed'); };
+  assert.equal(w.buyer.signer.pay(ask(w)).status, 'unresolved');
+  w.adapter.settle = real;
+  w.chain.advance(700);
+  assert.equal(nativeSpent(w.buyer), MAX_FEE.toString());
+  assert.equal(w.buyer.signer.reconcile()[0].status, 'paid');
+  assert.equal(nativeSpent(w.buyer), MAX_FEE.toString());
+  assert.equal(w.buyer.signer.reconcile().length, 0);
+
+  const w2 = world();
+  const offer = payAsPayee(w2);
+  const settle = w2.adapter.settle;
+  w2.adapter.settle = (...args) => { settle(...args); throw new Error('killed'); };
+  assert.equal(w2.seller.payee.acceptAuthorization(offer).ok, false);
+  w2.adapter.settle = settle;
+  assert.equal(w2.seller.payee.reconcile()[0].status, 'received');
+  assert.equal(nativeSpent(w2.seller), MAX_FEE.toString());
+});
+
+test('a settled payment that cannot be confirmed yet does not lose its fee', () => {
+  const w = world();
+  const offer = payAsPayee(w);
+  const { confirm } = w.adapter;
+  w.adapter.confirm = () => null;
+  assert.equal(w.seller.payee.acceptAuthorization(offer).code, 'SETTLEMENT_UNRESOLVED');
+  w.adapter.confirm = confirm;
+  assert.equal(w.seller.payee.reconcile()[0].status, 'received');
+  assert.equal(nativeSpent(w.seller), burned(w, w.seller));
+});
+
+test('replaying an unfunded authorization does not use up the fee budget of the payee', () => {
+  const w = world({ advancePerRead: 0 }); // the authorization stays valid throughout
+  const poor = evm.generateSecretKey();
+  const request = ask(w);
+  const auth = signAuthorization(w, poor);
+  // 10^16 wei per period at a 5 * 10^13 cap: 200 reservations would fill it.
+  for (let i = 0; i < 210; i++) assert.equal(presentAnonymously(w, request, auth).code, 'SETTLEMENT_UNRESOLVED');
+  assert.equal(nativeSpent(w.seller), '0');
+  assert.equal(burned(w, w.seller), '0');
+  assert.equal(w.seller.payee.acceptAuthorization(payAsPayee(w)).ok, true);
+  assert.deepEqual(w.seller.payee.reconcile().map((r) => r.status), ['unresolved'], 'one attempt, however often it was retried');
+});
+
+test('an authorization valid for more than an hour is refused before anything is recorded', () => {
+  const w = world();
+  const key = evm.generateSecretKey();
+  w.chain.mint(evm.addressOf(key), 1_000_000n, 0n);
+  assert.equal(presentAnonymously(w, ask(w), signAuthorization(w, key, 3700)).code, 'VALIDITY_TOO_LONG');
+  assert.equal(w.seller.home.readLedger().some((e) => e.kind === 'settling'), false);
+  assert.equal(presentAnonymously(w, ask(w), signAuthorization(w, key, 3600)).ok, true);
+});
+
+/** Merges the attacker's own authorization with the same nonce into the transaction that settled `offer`. */
+function batchedSettlement(w, offer, { to, value }) {
+  const attacker = evm.generateSecretKey();
+  w.chain.mint(evm.addressOf(attacker), value, 0n);
+  const own = { ...offer.payment.authorization, from: evm.addressOf(attacker), to, value: value.toString() };
+  const signature = evm.signatureHex(evm.signDigest(evm.authorizationDigest(w.adapter.domain, own), attacker));
+  const first = submitAs(w, attacker, { authorization: own, signature });
+  const second = submitAs(w, attacker, offer.payment);
+  second.logs = [...first.logs.map((l) => ({ ...l, transactionHash: second.transactionHash, blockNumber: second.blockNumber })),
+    ...second.logs.map((l, i) => ({ ...l, logIndex: `0x${(i + 2).toString(16)}` }))];
+  w.chain.state.receipts.delete(first.transactionHash);
+  return second.transactionHash;
+}
+
+test('a front-runner cannot make a settlement unconfirmable by batching a transfer with the same nonce', () => {
+  const w = world();
+  const offer = payAsPayee(w);
+  const tx = batchedSettlement(w, offer, { to: evm.addressOf(evm.generateSecretKey()), value: 0n });
+  const r = w.seller.payee.acceptAuthorization(offer);
+  assert.equal(r.ok, true);
+  assert.equal(r.from, w.buyer.address);
+  const intent = w.buyer.home.readLedger().find((e) => e.kind === 'pending').intent.id;
+  const done = w.buyer.signer.complete({ intent, tx });
+  assert.equal(done.status, 'paid');
+
+  const w2 = world();
+  const offer2 = payAsPayee(w2);
+  const tx2 = batchedSettlement(w2, offer2, { to: evm.addressOf(evm.generateSecretKey()), value: 0n });
+  const receipt = w2.buyer.signer.complete({ intent: w2.buyer.home.readLedger().find((e) => e.kind === 'pending').intent.id, tx: tx2 }).receipt;
+  assert.equal(w2.seller.payee.verifyReceipt(receipt).ok, true, 'a receipt names no trusted sender: the transfer to the payee is found');
+});
+
+test('a batched transfer with the same nonce does not pass for the payment itself', () => {
+  const w = world();
+  const offer = payAsPayee(w);
+  const tx = batchedSettlement(w, offer, { to: w.seller.address, value: 5n });
+  const reference = offer.payment.authorization.nonce;
+  const query = { network: BASE_SEPOLIA, tx, reference };
+  assert.equal(w.adapter.confirm(query), null, 'ambiguous without more facts');
+  assert.equal(w.adapter.confirm({ ...query, from: w.buyer.address }).amount, PRICE);
+  assert.equal(w.adapter.confirm({ ...query, to: w.seller.address, amount: PRICE }).amount, PRICE);
+});
+
+test('the HTTP helper reads a response larger than one MiB', () => {
+  const dir = tmpDir();
+  const server = path.join(dir, 'server.mjs');
+  fs.writeFileSync(server, `import http from 'node:http';
+const s = http.createServer((_q, r) => r.end(JSON.stringify({ result: 'x'.repeat(3 << 20) })));
+s.listen(0, '127.0.0.1', () => process.stdout.write(String(s.address().port)));`);
+  const child = spawn(process.execPath, [server], { stdio: ['ignore', 'pipe', 'ignore'] });
+  return new Promise((resolve, reject) => {
+    child.stdout.once('data', (port) => {
+      try {
+        const r = httpSync(`http://127.0.0.1:${port}/`);
+        assert.equal(r.status, 200);
+        assert.equal(r.body.result.length, 3 << 20);
+        resolve();
+      } catch (err) { reject(err); } finally { child.kill(); }
+    });
+  });
+});
+
+test('a block hint neither triggers a scan of the whole chain nor hides a settlement', () => {
+  for (const hint of ['0', 'after', undefined]) {
+    const w = world();
+    w.chain.state.block = 30_000_000n;
+    const offer = payAsPayee(w);
+    submitAs(w, evm.generateSecretKey(), offer.payment);
+    offer.payment = { ...offer.payment, blockHint: hint === 'after' ? (w.chain.state.block + 1n).toString() : hint };
+    w.chain.state.block += 10n;
+    w.chain.state.calls.length = 0;
+    assert.equal(w.seller.payee.acceptAuthorization(offer).ok, true, `hint ${hint}`);
+    assert.ok(w.chain.state.calls.filter((m) => m === 'eth_getLogs').length <= 60, `hint ${hint}`);
+  }
+});
+
+test('a settlement is found days later, without a usable hint', () => {
+  const w = world();
+  w.chain.state.block = 30_000_000n;
+  const offer = payAsPayee(w);
+  offer.payment = { ...offer.payment, blockHint: { not: 'a block' } };
+  w.chain.state.dropSends = true;
+  const { settle } = w.adapter;
+  w.adapter.settle = () => { throw new Error('killed'); };
+  assert.equal(w.seller.payee.acceptAuthorization(offer).ok, false);
+  w.adapter.settle = settle;
+  assert.equal(w.seller.home.readLedger().find((e) => e.kind === 'settling').blockHint, undefined, 'only a block number is stored');
+  submitAs(w, evm.generateSecretKey(), offer.payment);
+  w.chain.advance(5 * 86400);
+  w.chain.state.block += BigInt(5 * 43200);
+  assert.equal(w.seller.payee.reconcile()[0].status, 'received');
+});
+
+test('no node error after an ambiguous Stellar submission turns it into "not settled"', () => {
+  const faults = [{ status: 429, body: {} }, { status: 503, body: {} }, { status: 0, error: 'TimeoutError' }, { status: 200, body: null }, { status: 200, body: {} }];
+  const routes = [/\/accounts\//, /\/ledgers/, /\/transactions\/[0-9a-f]{64}$/];
+  for (const target of routes) {
+    for (const fault of faults) {
+      let posted = false;
+      const http = (url, { method = 'GET' } = {}) => {
+        if (method === 'POST') { posted = true; return { status: 504, body: {} }; }
+        if (posted && target.test(url)) return fault;
+        if (/\/accounts\//.test(url)) return { status: 200, body: { sequence: posted ? '101' : '100', subentry_count: 0, balances: [{ asset_type: 'native', balance: '50.0' }] } };
+        if (/\/ledgers/.test(url)) return { status: 200, body: { _embedded: { records: [{ closed_at: new Date(Date.now() + 3600_000).toISOString() }] } } };
+        if (/\/fee_stats/.test(url)) return { status: 200, body: { last_ledger_base_fee: '100' } };
+        if (/\/transactions\//.test(url)) return { status: 404, body: {} };
+        return { status: 200, body: { network_passphrase: 'Test SDF Network ; September 2015' } };
+      };
+      const adapter = createStellarTestnet({ http, pollMs: 0 });
+      const home = new Home(tmpDir());
+      home.ensure();
+      const { address } = adapter.createWallet(home, 'stellar:testnet');
+      assert.throws(() => adapter.transfer(home, { network: 'stellar:testnet', asset: 'native', amount: '20000000', payTo: address, reference: `sha256:${'ab'.repeat(32)}` }),
+        (err) => err.code === 'TRANSFER_UNKNOWN' && err.settled !== false && err.fee?.amount === '100', `${target} ${JSON.stringify(fault)}`);
+    }
+  }
+});
+
+test('a Stellar transaction that was applied and failed still reports its fee', () => {
+  const http = (url, { method = 'GET' } = {}) => {
+    if (method === 'POST') return { status: 504, body: {} };
+    if (/\/accounts\//.test(url)) return { status: 200, body: { sequence: '100', balances: [] } };
+    if (/\/fee_stats/.test(url)) return { status: 200, body: { last_ledger_base_fee: '100' } };
+    if (/\/transactions\//.test(url)) return { status: 200, body: { successful: false, fee_charged: '100' } };
+    return { status: 200, body: { network_passphrase: 'Test SDF Network ; September 2015' } };
+  };
+  const adapter = createStellarTestnet({ http, pollMs: 0 });
+  const home = new Home(tmpDir());
+  home.ensure();
+  const { address } = adapter.createWallet(home, 'stellar:testnet');
+  assert.throws(() => adapter.transfer(home, { network: 'stellar:testnet', asset: 'native', amount: '20000000', payTo: address, reference: `sha256:${'ab'.repeat(32)}` }),
+    (err) => err.code === 'TRANSFER_FAILED' && err.settled === false && err.fee.amount === '100');
+});
+
+test('a signature object with extra members is refused: they are not signed but would change the digest', () => {
+  const key = generateKey();
+  const w = world();
+  const request = ask(w);
+  const variant = { ...request, sig: { ...request.sig, n: 1 } };
+  assert.equal(verifyDoc(request, w.seller.id), true);
+  assert.equal(verifyDoc(variant, w.seller.id), false);
+  assert.throws(() => parse('aezero/request', variant), { code: 'INVALID_DOCUMENT' });
+  assert.equal(w.buyer.signer.pay(variant).status, 'refused');
+  const intent = approvalRequest({ agent: key }).intent;
+  const approval = createApproval(key, intent, { expires: '2026-01-10T00:10:00Z' });
+  const again = { ...approval, sig: { ...approval.sig, n: 1 } };
+  const check = (a, ledger) => checkApproval({ approval: a, intent, identity: { operator: key.id }, ledger, now: new Date('2026-01-10T00:01:00Z') });
+  assert.equal(check(approval, []), null);
+  assert.equal(check(again, [{ kind: 'approval-used', approval: digest(approval) }]), 'INVALID_APPROVAL');
 });

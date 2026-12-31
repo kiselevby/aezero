@@ -131,19 +131,21 @@ export function createStellarTestnet({
   let networkChecked = false;
   const get = (path) => http(`${horizon}${path}`);
 
+  // Reads never claim an outcome: only transfer() knows whether anything was submitted yet.
+
   /** Network identity: refuse to operate against any network but the Stellar testnet. */
   function checkNetwork() {
     if (networkChecked) return;
     const root = get('/');
-    if (root.status !== 200) throw Object.assign(new ProtocolError('NETWORK_UNAVAILABLE'), { settled: false });
-    if (root.body?.network_passphrase !== PASSPHRASE) throw Object.assign(new ProtocolError('WRONG_NETWORK'), { settled: false });
+    if (root.status !== 200) throw new ProtocolError('NETWORK_UNAVAILABLE');
+    if (root.body?.network_passphrase !== PASSPHRASE) throw new ProtocolError('WRONG_NETWORK');
     networkChecked = true;
   }
 
   function account(address) {
     const r = get(`/accounts/${address}`);
     if (r.status === 404) return null;
-    if (r.status !== 200) throw Object.assign(new ProtocolError('NETWORK_UNAVAILABLE'), { settled: false });
+    if (r.status !== 200) throw new ProtocolError('NETWORK_UNAVAILABLE');
     return r.body;
   }
 
@@ -155,9 +157,9 @@ export function createStellarTestnet({
 
   function txStatus(hash) {
     const r = get(`/transactions/${hash}`);
-    if (r.status === 200) return r.body.successful ? 'success' : 'failed';
-    if (r.status === 404) return 'missing';
-    return 'unknown';
+    if (r.status === 200 && r.body?.successful === true) return { status: 'success', fee: r.body.fee_charged };
+    if (r.status === 200 && r.body?.successful === false) return { status: 'failed', fee: r.body.fee_charged };
+    return { status: r.status === 404 ? 'missing' : 'unknown' };
   }
 
   const loadKey = (home) => keyFromSeed(Buffer.from(home.readSecret(KEY_FILE).trim(), 'hex'));
@@ -238,25 +240,37 @@ export function createStellarTestnet({
       });
       const paid = (charged) => ({ asset: 'native', amount: String(/^[0-9]{1,18}$/.test(String(charged ?? '')) ? charged : bid) });
       if (r.status === 200 && r.body?.successful !== false) return { network, tx: hash, fee: paid(r.body?.fee_charged) };
-      if (r.status === 400) throw Object.assign(fail('TRANSFER_REJECTED'), { detail: r.body?.extras?.result_codes ?? null });
+      if (r.status === 400) {
+        const err = Object.assign(fail('TRANSFER_REJECTED'), { detail: r.body?.extras?.result_codes ?? null });
+        // `tx_failed`: the transaction was applied, its operation failed, and its fee was charged.
+        if (err.detail?.transaction === 'tx_failed') err.fee = paid();
+        throw err;
+      }
 
       // Ambiguous outcome. The transaction can never be applied once a ledger closed after its
       // time bound AND the account's sequence number has not reached it. Read the close time
       // first and the account second, and require the same answer on two polls, so that a
-      // node catching up between reads cannot make an applied transaction look absent.
+      // node catching up between reads cannot make an applied transaction look absent. An
+      // answer that cannot be read says nothing about the outcome.
       let absentPolls = 0;
       for (let i = 0; i < 30; i++) {
-        const closed = latestCloseTime();
-        const status = txStatus(hash);
-        if (status === 'success') return { network, tx: hash, fee: paid() };
-        if (status === 'failed') throw fail('TRANSFER_FAILED');
-        const acct = account(from);
-        const seqUnused = acct !== null && BigInt(acct.sequence) < seq;
-        absentPolls = status === 'missing' && closed !== null && closed > maxTime && seqUnused ? absentPolls + 1 : 0;
+        let absent = false;
+        let seen = { status: 'unknown' };
+        try {
+          const closed = latestCloseTime();
+          seen = txStatus(hash);
+          if (seen.status === 'missing' && closed !== null && closed > maxTime) {
+            const acct = account(from);
+            absent = acct !== null && BigInt(acct.sequence) < seq;
+          }
+        } catch { absent = false; }
+        if (seen.status === 'success') return { network, tx: hash, fee: paid(seen.fee) };
+        if (seen.status === 'failed') throw Object.assign(fail('TRANSFER_FAILED'), { tx: hash, fee: paid(seen.fee) });
+        absentPolls = absent ? absentPolls + 1 : 0;
         if (absentPolls >= 2) throw fail('TRANSFER_EXPIRED');
         sleep(pollMs);
       }
-      throw Object.assign(new ProtocolError('TRANSFER_UNKNOWN'), { tx: hash });
+      throw Object.assign(new ProtocolError('TRANSFER_UNKNOWN'), { tx: hash, fee: paid() }); // the most it can cost
     },
 
     /** Finds a successful transaction from `from` bound to `reference` (latest 200 only). */

@@ -268,6 +268,18 @@ A second internal adversarial audit of 0.3.0-beta.0 (2026-12-31) found four high
 | 3 | An authorization copied from the chain could be presented without a receipt for another request of the same price. The copier was served, and the payer's own receipt was then refused as a replay | Without a receipt, an authorization already used on the network is refused. Residual: copies of a still pending transaction (T26) |
 | 4 | One authorization presented for several requests while its settlement was open was credited to all of them by `reconcile()` | One authorization is accepted and credited for one request only |
 
-Checks: reference suite 137/137, Python 61/61, interoperability 18/18 (Python) and 15/15 (Swift), offline x402 interoperability 5/5. Not repeated: live runs on Base Sepolia and the isolation tests in a VM.
+The medium findings of the same audit are fixed as well, with tests in the same file:
 
-**Still open from the same audit:** medium and low findings, among them network fees of reverted transactions that are not counted, a payee's fee budget that an unfunded client can exhaust, a mined revert that holds the signer lock for minutes, a Stellar node error that can turn an unknown outcome into an aborted one, and unsigned members inside `sig` that change a document's digest.
+| # | Finding | Fix |
+|---|---|---|
+| 5 | Gas of a payee's or payer's own reverted transaction, or of one overtaken by another submitter, was never counted, so the period limit did not bound it | Every submission reports its cost, errors included; an unknown cost counts at its maximum (SPEC 3.5) |
+| 6 | An unfunded client could use up a payee's fee budget by replaying one authorization, for longer than its period if the authorization never expired | The reservation is released when nothing was submitted; authorizations valid for more than 3600 s are refused |
+| 7 | A mined revert was treated as unknown, so the signer lock was held for minutes | The attempt ends at once; the entry stays open for `reconcile()` |
+| 8 | Stellar: a 429 or 503 from the node after an ambiguous submission was reported as "certainly not settled", so the same terms could be paid again | Only a definite answer decides; anything unreadable leaves the outcome unknown |
+| 9 | A front-runner could make a settlement permanently unconfirmable by batching a transfer with the same nonce, or by a receipt larger than 1 MiB | Transfers are identified by authorizer and nonce; responses up to 64 MiB are read |
+| 10 | A payer's block hint could start a scan of the whole chain under the signer lock, or hide the settlement | One query at the hint, then a bounded range before the expiry |
+| 11 | Unsigned members inside `sig` changed a document's digest, so an approval could be used twice and the same terms paid twice | **Protocol rule:** `sig` has exactly three members (SPEC 1.3, `schemas.json`, a negative vector). All three implementations follow it |
+
+Checks: reference suite 154/154 (17 of these tests are for the medium findings and failed before the fixes), Python 61/61, Swift end-to-end 113/113 and its vector self-test, interoperability 18/18 (Python) and 15/15 (Swift), offline x402 interoperability 5/5. Not repeated: live runs on Base Sepolia and the Stellar testnet, and the isolation tests in a VM.
+
+**Still open from the same audit:** the low findings, among them ledger growth from unpaid offers, a lagging Stellar replica that can make an applied payment look expired, and text rules of SPEC 1.1 that some Node entry points do not apply.

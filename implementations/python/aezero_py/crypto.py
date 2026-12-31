@@ -114,7 +114,7 @@ def verify_doc(doc, expected_key):
         if not isinstance(doc, dict) or not isinstance(expected_key, str):
             return False
         sig = doc.get('sig')
-        if not isinstance(sig, dict) or sig.get('alg') != 'ed25519' or sig.get('key') != expected_key:
+        if not isinstance(sig, dict) or len(sig) != 3 or sig.get('alg') != 'ed25519' or sig.get('key') != expected_key:
             return False
         pub = public_from_key_id(expected_key)
         val = b64u_decode(sig.get('value'))

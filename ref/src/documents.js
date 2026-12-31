@@ -32,7 +32,8 @@ const opt = (check) => ({ check, required: false });
 const obj = (schema, required = true) => ({ schema, required });
 const arr = (schema) => ({ items: schema, required: true });
 
-const SIG = obj({ alg: req((v) => v === 'ed25519'), key: req(is.key), value: req(re(/^[A-Za-z0-9_-]{86}$/)) });
+// `strict`: members of `sig` are not covered by the signature, so unknown ones are refused (SPEC §1.3).
+const SIG = { ...obj({ alg: req((v) => v === 'ed25519'), key: req(is.key), value: req(re(/^[A-Za-z0-9_-]{86}$/)) }), strict: true };
 const OPT_SIG = { ...SIG, required: false };
 const HEADER = { type: req(is.text), v: req((v) => v === 1) };
 
@@ -201,6 +202,7 @@ function sanitizeObject(schema, raw, path, ignored, errors) {
     const value = raw[key];
     if (field.schema) {
       if (!isPlainObject(value)) { errors.push(`${p} must be an object`); continue; }
+      if (field.strict && Object.keys(value).some((k) => !Object.hasOwn(field.schema, k))) { errors.push(`${p} has an unknown member`); continue; }
       out[key] = sanitizeObject(field.schema, value, p, ignored, errors);
     } else if (field.items) {
       if (!Array.isArray(value) || value.length > 256) { errors.push(`${p} must be an array`); continue; }

@@ -34,7 +34,7 @@ Roles:
 Every AEZERO document is a JSON object with at least `{ "type": "aezero/<kind>", "v": 1 }`.
 
 - An implementation MUST reject a document with an unknown `type`, or with a `v` it does not support.
-- An implementation MUST ignore unknown fields. Signatures always cover them.
+- An implementation MUST ignore unknown fields. Signatures always cover them. The one exception is the `sig` object, which allows no other members (1.3).
 - Documents MUST NOT contain duplicate object keys, or strings with unpaired UTF-16 surrogates. Receivers MUST reject them.
 - Values are limited to strings, booleans, `null`, arrays, objects, and integers in the range ±(2^53 − 1). The rule applies to the JSON text: every number MUST match `0|-?[1-9][0-9]*` (no fraction, no exponent, no `-0`), so `1.0`, `1e0` and `-0` are rejected even where a parser would read them as `1`.
 - String lengths in `schemas.json` count Unicode code points.
@@ -63,6 +63,7 @@ For the value space of 1.1, this is identical to RFC 8785 (JCS).
 - Key identifier: `aez:ed25519:` followed by the base64url encoding of the 32-byte raw public key.
 - A signed document carries `"sig": { "alg": "ed25519", "key": "aez:ed25519:...", "value": "<base64url of the 64-byte signature>" }`.
 - The signature input is the canonical form of the document **with the `sig` member removed**.
+- `sig` has exactly the members `alg`, `key` and `value`. A document whose `sig` has any other member MUST be rejected: the signature does not cover it, but it changes the document's digest, so one signed approval or set of terms would have many digests.
 - A verifier MUST check that `sig.key` is the key the rules for that document type require.
 
 ### 1.4 Digests
@@ -238,7 +239,7 @@ The signer keeps an append-only ledger. Each entry is a JSON object `{ "at": <ti
 | `payment` | `intent`, `receipt`, `fee` | the transfer settled |
 | `aborted` | `intent` (an object holding only `id`), `reason` | the transfer certainly did not happen |
 | `approval-used` | `approval` (digest) | an approval was consumed |
-| `fee` | `network`, `asset`, `amount`, `tx` | a fee was paid outside a payment (for example settling a received payment) |
+| `fee` | `network`, `asset`, `amount`, `tx` (or null); optionally `intent` (an object holding only `id`) or `reference` of the attempt | a fee was paid outside a payment (for example settling a received payment, or a transaction that was applied and failed) |
 | `issued` | `request` (the full payment terms) | the agent created payment terms |
 | `settling` | `request` (digest), `reference`, `from` | before the agent submits a received authorization (4.5) |
 | `received` | `network`, `request` (digest), `tx`, `reference`, `payer`, `bound`, `fee` | a received payment was accepted |
@@ -250,6 +251,8 @@ Rules:
 - `received.payer` is the payer's identity, or null; `received.bound` is a boolean, true only for an identified payment (4.2).
 - A `fee` field is `{ "asset", "amount" }`, or `null` when no fee was paid. It is on the network of its entry: `intent.network` for `payment`, `network` for `received`.
 - A `pending` entry is **unresolved** while no later `payment` or `aborted` entry has the same `intent.id`. Until then it counts as spending, together with its `maxFee`.
+- The fee of every transaction the signer submitted counts, whatever its result: also when it failed, or when someone else's transaction settled the payment first. If the fee cannot be read, the maximum the transaction could cost counts instead.
+- An entry's `maxFee` is a reservation. It stops counting when a later `fee` entry names the same attempt (by `intent.id` or `reference`); `amount` is `"0"` if the signer certainly submitted nothing. An attempt that is resolved without its fee ever being known (for example after a crash) counts its `maxFee` as a fee.
 - **Spending entries** (3.3 step 6) are: `payment` entries, unresolved `pending` entries, and `fee` entries. Fees recorded on `payment` and `received` entries also count.
 - A ledger that cannot be read completely, including a torn last line, MUST cause refusal. It is never treated as an empty history. A missing ledger in an existing state is corruption: deleting it must not reset limits.
 - Implementations MAY add kinds. Unknown kinds do not count as spending.
@@ -400,11 +403,11 @@ Some networks let a payer sign a transfer authorization that anyone can submit (
    - recipient equal to `payTo`;
    - value equal to `amount`;
    - `validAfter` ≤ now;
-   - `validBefore` − now ≥ the adapter's settlement margin (at least 10 s);
+   - `validBefore` − now ≥ the adapter's settlement margin (at least 10 s), and not more than 3600 s;
 4. check that neither these terms nor this nonce were accepted before, that no settlement of these terms is in progress, and that this nonce is not being settled for other terms. One authorization is credited to one set of terms only, also when open settlements are resolved later;
 5. check that its mandate covers the maximum fee (3.2). It then appends `settling`, **then** submits.
 
-   It appends `settle-aborted` only if the authorization can no longer apply: the signature is invalid, or the window has closed and the authorization is unused. A failure before sending (no fee balance, fee cap, network error) is not enough, because anyone holding the authorization may still submit it. If someone else submitted it first, the transfer still went to `payTo`: confirm it and accept it.
+   It appends `settle-aborted` only if the authorization can no longer apply: the signature is invalid, or the window has closed and the authorization is unused. A failure before sending (no fee balance, fee cap, network error) is not enough, because anyone holding the authorization may still submit it. If someone else submitted it first, the transfer still went to `payTo`: confirm it and accept it. If the payee's own transaction was applied and failed, its fee counts (3.5) and the entry stays open; the payee need not wait for the window to close.
 
    **Without a receipt** (an anonymous payment, for example from a plain x402 client), steps 1 and 2 cannot be done, and nothing ties the authorization to whoever presents it. An applied authorization is public. The payee MUST therefore check on the network, before it appends `settling`, that the authorization is unused, and refuse it if it was used or if this cannot be read. Only a use that happens after the payee's own attempt began is accepted. An authorization that is public but not yet applied (a pending transaction) can still be copied: a payee that needs protection from that requires a receipt.
 6. Confirm the transfer (4.6 step 3), then append `received` with the fee it paid.
@@ -445,8 +448,8 @@ An adapter connects the signer to one network. AEZERO defines no network. An ada
 | Carry the reference | Every transfer carries the reference of 4.2, readable back from the network |
 | Confirm | Given `{ network, tx }`, return the recipient, asset, amount, and reference recorded **on the network**, or nothing |
 | Look up | Given `{ network, reference, from }`, return the settling transaction sent from `from`, if one exists. Say whether "not found" is final |
-| Report certainty | Report "not transferred" only when certain. Otherwise the outcome is unknown |
-| Report fees | Report the network fee paid, as `fee: { asset, amount }`, and the maximum fee before acting |
+| Report certainty | Report "not transferred" only when certain. Otherwise the outcome is unknown. After a submission, an error or an unreadable answer from a node is never evidence that nothing was transferred |
+| Report fees | Report the network fee paid, as `fee: { asset, amount }`, and the maximum fee before acting. Report it for failed transactions too (3.5) |
 | Use no fixed provider | The endpoint is protected operator configuration. No adapter may require a specific provider |
 | Short validity | SHOULD give each transaction or authorization a short validity window, so that an ambiguous submission becomes definite |
 | Declare binding | State whether it binds the payer (4.2). A network that cannot carry a reference can only be used with a distinct `payTo` per set of payment terms, and its adapter MUST say so |
@@ -520,7 +523,8 @@ nonce = keccak256( UTF-8("aezero/1 eip3009 nonce") || digestBytes(request) || pa
 - `validAfter` is 0 or a past time; `validBefore` − now is between 10 and 3600 seconds.
 
 **Settlement and lookup.**
-- A settlement is the token's `AuthorizationUsed(authorizer, nonce)` event, followed in the same transaction by a `Transfer(from, to, value)` event with the next log index.
+- A settlement is the token's `AuthorizationUsed(authorizer, nonce)` event, followed in the same transaction by a `Transfer(from, to, value)` event with the next log index. Nonces are unique per authorizer only: one transaction may contain several `AuthorizationUsed` events with the same nonce, so a settlement is identified by authorizer and nonce, or, when the authorizer is not known, by nonce, recipient and amount.
+- A block number received from the other party is at most a search hint. A search MUST be bounded, and MUST NOT conclude that a settlement does not exist because the hint does not lead to it.
 - `authorizationState(authorizer, nonce)` tells whether a nonce is used. "Unused after `validBefore`", read at one block, is final.
 
 **Network check.** `eth_chainId` MUST equal the CAIP-2 chain id, and the token contract MUST have code at the asset address.

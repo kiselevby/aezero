@@ -65,6 +65,8 @@ export function verifyDoc(doc, expectedKey) {
   try {
     const sig = doc?.sig;
     if (!sig || sig.alg !== 'ed25519' || typeof sig.value !== 'string') return false;
+    // Other members would not be covered by the signature but would change the digest (SPEC §1.3).
+    if (Object.keys(sig).length !== 3) return false;
     if (expectedKey !== undefined && sig.key !== expectedKey) return false;
     const signature = Buffer.from(sig.value, 'base64url');
     if (signature.length !== 64 || signature.toString('base64url') !== sig.value) return false;

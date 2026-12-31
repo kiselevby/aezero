@@ -38,7 +38,8 @@ def is_int(v): return isinstance(v, int) and not isinstance(v, bool) and abs(v) 
 
 
 def is_sig(v):
-    return (isinstance(v, dict) and v.get('alg') == 'ed25519' and is_key(v.get('key'))
+    # Exactly three members: others would not be signed but would change the digest (SPEC 1.3).
+    return (isinstance(v, dict) and len(v) == 3 and v.get('alg') == 'ed25519' and is_key(v.get('key'))
             and _m(RE_SIGVALUE, v.get('value')))
 
 

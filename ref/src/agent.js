@@ -9,7 +9,11 @@
  *   transfer(home, { network, asset, amount, payTo, reference }) -> { network, tx, fee? }
  *     binds `reference` into the transaction; throws an error with `settled: false` only
  *     when it is certain that nothing was transferred
- *   confirm({ network, tx, reference }) -> { from, to, asset, amount, reference, final? } | null
+ *     after a submission, errors carry `fee` (what it cost, or the most it can cost); errors
+ *     with `submitted: false` certainly cost nothing
+ *   confirm({ network, tx, reference, from?, to?, amount? })
+ *     -> { from, to, asset, amount, reference, final? } | null
+ *     (`from`, or `to` and `amount`, tell apart several transfers with one reference)
  *   lookup({ network, reference, from, pending }) -> { network, tx } | { absent: true } | null
  *     (only transfers sent from `from`; `absent` proves the transfer can never happen)
  *   lookupIsFinal: true if a null lookup proves the transfer never happened
@@ -30,7 +34,7 @@ import { digest, randomId, signDoc, verifyDoc } from './crypto.js';
 import { parse, amount, timeMs, isoTime } from './documents.js';
 import { loadIdentity, loadIdentityKey, addWallet } from './identity.js';
 import {
-  evaluate, checkApproval, checkFee, validPolicy, spentInPeriod, unresolvedPending, openSettlements,
+  evaluate, checkApproval, checkFee, validPolicy, spentInPeriod, unresolvedPending, openSettlements, unknownFees,
 } from './authority.js';
 import { ProtocolError } from './errors.js';
 
@@ -106,6 +110,30 @@ class Role {
     } catch (err) {
       if (err instanceof ProtocolError && STATE_ERRORS.has(err.code)) return refuse(err.code);
       throw err;
+    }
+  }
+
+  /**
+   * Records what a finished attempt cost, so that it counts whatever became of the payment and its
+   * reserve is released (SPEC §3.5). `ref` is `{ intent: { id } }` or `{ reference }`. Without a
+   * known fee nothing is written: the maximum stays reserved until `chargeUnknownFees`.
+   */
+  recordFee(ref, network, err, at) {
+    const fee = err?.fee ?? (err?.submitted === false ? { asset: 'native', amount: '0' } : null);
+    if (fee) this.home.appendLedger({ at, kind: 'fee', network, asset: fee.asset, amount: fee.amount, tx: err.tx ?? null, ...ref });
+  }
+
+  /**
+   * Turns the reserves of attempts whose fee was never learned (for example after a crash) into
+   * fees, dated as the attempt. Called before the entry that would otherwise release them.
+   */
+  chargeUnknownFees(ref, network) {
+    const mine = (e) => (ref.reference !== undefined ? e.kind === 'settling' && e.reference === ref.reference
+      : e.kind === 'pending' && e.intent?.id === ref.intent.id);
+    const ledger = this.home.readLedger();
+    const open = new Set([...openSettlements(ledger), ...unresolvedPending(ledger)]);
+    for (const e of [...unknownFees(ledger)].reverse()) {
+      if (mine(e) && open.has(e)) this.home.appendLedger({ at: e.at, kind: 'fee', network, asset: e.maxFee.asset, amount: e.maxFee.amount, tx: null, ...ref });
     }
   }
 
@@ -324,6 +352,7 @@ export class Signer extends Role {
         network: request.network, asset: request.asset, amount: request.amount, payTo: request.payTo, reference,
       });
     } catch (err) {
+      if (err?.fee || err?.settled !== false) this.recordFee({ intent: { id: intent.id } }, request.network, err, at);
       if (err?.settled === false) {
         this.home.appendLedger({ at, kind: 'aborted', intent: { id: intent.id }, reason: err.code ?? 'TRANSFER_FAILED' });
         return err.code === 'INSUFFICIENT_FUNDS' ? fundingRequest() : refuse(err.code ?? 'TRANSFER_FAILED');
@@ -340,6 +369,7 @@ export class Signer extends Role {
     }, key);
     const entry = { at: isoTime(now), kind: 'payment', intent, settlement: { network: settlement.network, tx: settlement.tx }, receipt };
     if (settlement.fee) entry.fee = settlement.fee;
+    else this.chargeUnknownFees({ intent: { id: intent.id } }, intent.network);
     this.home.appendLedger(entry);
     return receipt;
   }
@@ -359,8 +389,8 @@ export class Signer extends Role {
       const adapter = adapterFor(this.adapters, intent.network);
       const same = sameAddressCheck(this.adapters);
       const reference = referenceFor(adapter, intent.request, identity.id);
-      const found = adapter ? confirmOn(adapter, { network: intent.network, tx, reference }) : null;
       const from = walletFor(identity, intent.network)?.address;
+      const found = adapter ? confirmOn(adapter, { network: intent.network, tx, reference, from }) : null;
       const ok = found && found.reference === reference && same(intent.network, found.from, from)
         && same(intent.network, found.to, intent.payTo) && found.asset === intent.asset && amount(found.amount) === amount(intent.amount);
       if (!ok) return { status: 'unresolved', reasons: ['SETTLEMENT_NOT_CONFIRMED'], intent };
@@ -388,6 +418,7 @@ export class Signer extends Role {
         } catch { found = null; }
         if (found?.tx) return { intent: intent.id, status: 'paid', receipt: this.#record(intent, found, key, now) };
         if (found?.absent || (!found && adapter?.lookupIsFinal)) {
+          this.chargeUnknownFees({ intent: { id: intent.id } }, intent.network);
           this.home.appendLedger({ at: isoTime(now), kind: 'aborted', intent: { id: intent.id }, reason: 'NOT_SETTLED' });
           return { intent: intent.id, status: 'aborted' };
         }
@@ -456,7 +487,9 @@ export class Payee extends Role {
       && (e.request === receipt.request || (String(e.tx).toLowerCase() === tx && (e.reference ?? receipt.request) === reference)));
     if (replay) return { ok: false, code: 'REPLAY' };
 
-    const found = confirmOn(adapter, { ...receipt.settlement, reference });
+    const found = confirmOn(adapter, {
+      network: request.network, tx: receipt.settlement.tx, reference, to: request.payTo, amount: request.amount,
+    });
     if (found === undefined) return { ok: false, code: 'NETWORK_UNAVAILABLE' };
     if (!found) return { ok: false, code: 'NOT_SETTLED' };
     if (!same(request.network, found.to, request.payTo) || found.asset !== request.asset) return { ok: false, code: 'NOT_SETTLED' };
@@ -465,6 +498,7 @@ export class Payee extends Role {
     if (found.final === false) return { ok: false, code: 'NOT_FINAL' };
 
     const bound = reference !== receipt.request;
+    this.chargeUnknownFees({ reference }, request.network); // of an own attempt this entry closes
     this.home.appendLedger({
       at: isoTime(now), kind: 'received', network: request.network, request: receipt.request, tx: receipt.settlement.tx,
       reference, payer: receipt.payer, bound, receipt: raw,
@@ -498,7 +532,9 @@ export class Payee extends Role {
       const ledger = this.home.readLedger();
       const same = sameAddressCheck(this.adapters);
       const credited = new Set();
-      return openSettlements(ledger).map((s) => {
+      // Every retry of one authorization is an entry of its own: resolve it once.
+      const attempts = new Map(openSettlements(ledger).map((s) => [`${s.request} ${s.reference}`, s]));
+      return [...attempts.values()].map((s) => {
         // Ledgers written before #accept checked this may hold one authorization for several requests: it
         // is credited once, and that `received` entry closes the others.
         if (credited.has(s.reference)) return { request: s.request, status: 'unresolved' };
@@ -512,9 +548,9 @@ export class Payee extends Role {
           }) ?? null;
         } catch { found = null; }
         if (found?.tx) {
-          const tx = confirmOn(adapter, { network: s.network, tx: found.tx, reference: s.reference });
+          const tx = confirmOn(adapter, { network: s.network, tx: found.tx, reference: s.reference, from: s.from });
           if (tx && issued && same(s.network, tx.to, issued.request.payTo) && amount(tx.amount) === amount(issued.request.amount)) {
-            // The fee is unknown here (another party may have submitted): the reserve is released.
+            this.chargeUnknownFees({ reference: s.reference }, s.network);
             this.home.appendLedger({
               at: isoTime(now), kind: 'received', network: s.network, request: s.request, tx: found.tx, reference: s.reference,
               payer: s.payer ?? null, bound: Boolean(s.payer), from: tx.from,
@@ -525,6 +561,7 @@ export class Payee extends Role {
           return { request: s.request, status: 'unresolved' };
         }
         if (found?.absent) {
+          this.chargeUnknownFees({ reference: s.reference }, s.network);
           this.home.appendLedger({ at: isoTime(now), kind: 'settle-aborted', request: s.request, reference: s.reference, reason: 'EXPIRED_UNUSED' });
           return { request: s.request, status: 'aborted' };
         }
@@ -583,17 +620,21 @@ export class Payee extends Role {
     });
     if (feeProblem) return { ok: false, code: feeProblem };
 
+    // An earlier attempt whose cost was never learned keeps counting, whatever this one does.
+    this.chargeUnknownFees({ reference: auth.nonce }, request.network);
     // Record the attempt before submitting, so an interrupted settlement is never forgotten.
     const settling = {
       at: isoTime(now), kind: 'settling', request: requestDigest, network: request.network, reference: auth.nonce, from: auth.from,
-      payer, validBefore: String(auth.validBefore), blockHint: payment.blockHint,
+      payer, validBefore: String(auth.validBefore),
     };
+    if (/^[0-9]{1,20}$/.test(String(payment.blockHint ?? ''))) settling.blockHint = String(payment.blockHint);
     if (maxFee && amount(maxFee.amount) > 0n) settling.maxFee = maxFee;
     this.home.appendLedger(settling);
     let settlement;
     try {
       settlement = adapter.settle(this.home, payment);
     } catch (err) {
+      this.recordFee({ reference: auth.nonce }, request.network, err, isoTime(now));
       if (err?.settled === false && err.code === 'INVALID_AUTHORIZATION') {
         this.home.appendLedger({ at: isoTime(now), kind: 'settle-aborted', request: requestDigest, reference: auth.nonce, reason: err.code });
       }
@@ -601,13 +642,17 @@ export class Payee extends Role {
       // entry stays open until reconcile() finds the transfer or its expiry (SPEC §4.5).
       return { ok: false, code: err?.settled === false ? err.code ?? 'SETTLEMENT_FAILED' : 'SETTLEMENT_UNRESOLVED', reason: err?.code };
     }
-    const tx = confirmOn(adapter, { network: request.network, tx: settlement.tx, reference: auth.nonce });
-    if (!tx || !same(request.network, tx.to, request.payTo) || amount(tx.amount) !== amount(request.amount)) return { ok: false, code: 'SETTLEMENT_UNRESOLVED' };
+    const tx = confirmOn(adapter, { network: request.network, tx: settlement.tx, reference: auth.nonce, from: auth.from });
+    if (!tx || !same(request.network, tx.to, request.payTo) || amount(tx.amount) !== amount(request.amount)) {
+      this.recordFee({ reference: auth.nonce }, request.network, settlement, isoTime(now));
+      return { ok: false, code: 'SETTLEMENT_UNRESOLVED' };
+    }
     const entry = {
       at: isoTime(now), kind: 'received', network: request.network, request: requestDigest, tx: settlement.tx, reference: auth.nonce,
       payer, bound: payer !== null, from: tx.from,
     };
     if (settlement.fee) entry.fee = settlement.fee;
+    else this.chargeUnknownFees({ reference: auth.nonce }, request.network);
     this.home.appendLedger(entry);
     return { ok: true, request, tx: settlement.tx, payer, bound: payer !== null, from: tx.from, fee: settlement.fee ?? null };
   }

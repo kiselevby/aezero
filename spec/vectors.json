@@ -1966,6 +1966,12 @@
       "check": "parse"
     },
     {
+      "name": "unknown member inside sig",
+      "type": "aezero/request",
+      "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA\",\"note\":\"not signed\"}}",
+      "check": "parse"
+    },
+    {
       "name": "signature with padding",
       "type": "aezero/request",
       "text": "{\"type\":\"aezero/request\",\"v\":1,\"id\":\"AAAAAAAAAAAAAAAAAAAAAA\",\"network\":\"aezsim:testnet\",\"asset\":\"native\",\"amount\":\"250\",\"payTo\":\"aezsim10000000000000000000000000000000000000000\",\"expires\":\"2026-01-10T00:05:00Z\",\"memo\":\"GET /report\",\"payee\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"sig\":{\"alg\":\"ed25519\",\"key\":\"aez:ed25519:LyIFTzw4Rp-wtJzfvrqUlZASNikOILWq_jWWeKBAEuo\",\"value\":\"pWvP99iCtn6Kmyd2j2knsY3jPAoUiKAYKOuUu1YYmuD8j4rf0syLp87mdfpqHtwuFzvk9VznY9pYgufJoG1DAA==\"}}",

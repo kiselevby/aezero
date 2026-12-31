@@ -250,3 +250,7 @@ Resolved in the specification text:
 Documented, no change:
 - D22: verification codes are informative; `NO_ADAPTER` and the 4.4 state codes are now named in 4.6.
 - D24: this implementation ships no EVM adapter, so Appendix A does not apply to it (9).
+
+## After 0.3.0-beta.0
+
+- 5: resolved. 1.3 now allows only `alg`, `key` and `value` inside `sig`; a document with any other member there is rejected at parsing.

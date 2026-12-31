@@ -22,11 +22,16 @@ try {
 }
 `;
 
+// The default of 1 MiB is too small: anyone can make a transaction whose receipt is larger, and
+// an unreadable receipt would make the payment in it unconfirmable.
+const MAX_RESPONSE = 64 * 1024 * 1024;
+
 export function httpSync(url, { method = 'GET', headers = {}, body, timeoutMs = 40000 } = {}) {
   const r = spawnSync(process.execPath, ['--input-type=module', '-e', CHILD], {
     input: JSON.stringify({ url, method, headers, body, timeoutMs }),
     encoding: 'utf8',
     timeout: timeoutMs + 5000,
+    maxBuffer: MAX_RESPONSE,
   });
   try { return JSON.parse(r.stdout); } catch { return { status: 0, error: 'NO_RESPONSE' }; }
 }

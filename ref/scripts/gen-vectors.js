@@ -165,6 +165,7 @@ const negative = [
   ['unknown version', 'aezero/request', tamper(signed.request, { v: 2 }), 'parse'],
   ['unknown type', 'aezero/request', tamper(signed.request, { type: 'aezero/requests' }), 'parse'],
   ['unpaired surrogate', 'aezero/request', json(signed.request).replace('"GET /report"', '"GET \\ud800"'), 'parse'],
+  ['unknown member inside sig', 'aezero/request', json({ ...signed.request, sig: { ...signed.request.sig, note: 'not signed' } }), 'parse'],
   ['signature with padding', 'aezero/request', sigValue(signed.request, `${signed.request.sig.value}==`), 'parse'],
   ['operator request without its kind fields', 'aezero/operator-request', (() => { const { reasons: _r, ...rest } = signed['operator-request']; return json(signDoc(rest, keys.agent)); })(), 'parse'],
   ['payee without signature', 'aezero/request', json(requestBody), 'signature'],

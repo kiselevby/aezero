@@ -48,6 +48,21 @@ export function openSettlements(ledger) {
     .map(([e]) => e);
 }
 
+/**
+ * Attempts (`pending` or `settling` entries) whose network fee is not known yet: no later `fee`
+ * entry names their intent or reference. Their `maxFee` stays reserved (SPEC §3.5).
+ */
+export function unknownFees(ledger) {
+  const known = new Set();
+  const out = new Set();
+  for (const e of ledger.toReversed()) {
+    if (e.kind === 'fee') { known.add(e.intent?.id); known.add(e.reference); }
+    const id = e.kind === 'pending' ? e.intent?.id : e.kind === 'settling' ? e.reference : undefined;
+    if (id !== undefined && e.maxFee && !known.has(id)) out.add(e);
+  }
+  return out;
+}
+
 const corrupt = () => { throw new ProtocolError('CORRUPTED_STATE', 'unreadable spending entry'); };
 
 /**
@@ -58,6 +73,7 @@ const corrupt = () => { throw new ProtocolError('CORRUPTED_STATE', 'unreadable s
 function outflows(ledger) {
   const open = new Set(unresolvedPending(ledger));
   const settling = new Set(openSettlements(ledger));
+  const reserved = unknownFees(ledger);
   const out = [];
   const add = (entry, network, value, until = NaN) => {
     const at = Date.parse(entry.at);
@@ -71,7 +87,7 @@ function outflows(ledger) {
       const until = entry.kind === 'pending' ? Number(entry.authorization?.authorization?.validBefore) * 1000 : NaN;
       add(entry, i.network, { asset: i.asset, amount: i.amount }, until);
       if (entry.kind === 'payment' && entry.fee) add(entry, i.network, entry.fee);
-      if (entry.kind === 'pending' && entry.maxFee) add(entry, i.network, entry.maxFee, until);
+      if (entry.kind === 'pending' && reserved.has(entry)) add(entry, i.network, entry.maxFee, until);
     } else if (entry.kind === 'fee' || entry.kind === 'received') {
       if (entry.kind === 'fee' || entry.fee) {
         // Ledgers written by draft 0.2 recorded the network on the `settling` entry only.
@@ -79,7 +95,7 @@ function outflows(ledger) {
         if (!is.network(network)) corrupt();
         add(entry, network, entry.kind === 'fee' ? entry : entry.fee);
       }
-    } else if (entry.kind === 'settling' && settling.has(entry) && entry.maxFee) {
+    } else if (entry.kind === 'settling' && settling.has(entry) && reserved.has(entry)) {
       if (!is.network(entry.network)) corrupt();
       add(entry, entry.network, entry.maxFee);
     }

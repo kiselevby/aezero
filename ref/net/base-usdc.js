@@ -30,10 +30,14 @@ export const NETWORKS = Object.freeze({
     usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
     domain: { name: 'USDC', version: '2' },
     rpc: 'https://sepolia.base.org',
+    blockSeconds: 2,
   }),
 });
 
 const GAS_PRICE_ORACLE = '0x420000000000000000000000000000000000000F';
+const MAX_VALIDITY = 3600; // seconds (SPEC Appendix A)
+const SCAN_BLOCKS = 50_000n;
+const FEE_POLLS = 5; // how long to wait for our own receipt once the outcome itself is known
 const sleepCell = new Int32Array(new SharedArrayBuffer(4));
 const sleep = (ms) => Atomics.wait(sleepCell, 0, 0, ms);
 const big = (h) => BigInt(h ?? '0x0');
@@ -95,18 +99,30 @@ export function createBaseUsdc({
     return { number: big(b.number), timestamp: Number(big(b.timestamp)), baseFee: big(b.baseFeePerGas) };
   }
 
-  /** Finds the transaction that used authorization (from, nonce), scanning logs from `fromBlock`. */
-  function findAuthorizationTx(from, nonce, fromBlock) {
-    const latest = latestBlock().number;
-    // The hint may come from the other party: use it only if it is a plausible past block.
-    const hint = /^[0-9]{1,20}$/.test(String(fromBlock ?? '')) ? BigInt(fromBlock) : null;
-    let start = hint !== null && hint <= latest ? hint : latest - 50_000n;
-    if (start < 0n) start = 0n;
+  /** Finds the transaction that used an authorization, in a bounded number of log queries. */
+  function findAuthorizationTx({ from, nonce, validBefore }, blockHint) {
+    const head = latestBlock();
     const topics = [evm.TOPICS.authorizationUsed, evm.hex(Buffer.concat([Buffer.alloc(12), evm.fromHex(evm.checksumAddress(from), 20)])), nonce];
-    for (let lo = start; lo <= latest; lo += BigInt(logChunk)) {
-      const hi = lo + BigInt(logChunk) - 1n < latest ? lo + BigInt(logChunk) - 1n : latest;
-      const logs = call('eth_getLogs', [{ address: cfg.usdc, topics, fromBlock: `0x${lo.toString(16)}`, toBlock: `0x${hi.toString(16)}` }]);
-      if (logs.length) return logs[0].transactionHash;
+    const chunk = BigInt(logChunk);
+    const search = (lo, hi) => call('eth_getLogs', [{
+      address: cfg.usdc, topics, fromBlock: `0x${lo.toString(16)}`, toBlock: `0x${hi.toString(16)}`,
+    }])[0]?.transactionHash ?? null;
+    // The hint may come from the other party. It is only a shortcut: one chunk is read there first,
+    // and what it does not show is still searched for below.
+    const hint = /^[0-9]{1,20}$/.test(String(blockHint ?? '')) ? BigInt(blockHint) : null;
+    if (hint !== null && hint <= head.number) {
+      const tx = search(hint, hint + chunk - 1n < head.number ? hint + chunk - 1n : head.number);
+      if (tx) return tx;
+    }
+    // A used authorization was applied before `validBefore`: search a bounded range back from there.
+    const secondsSince = head.timestamp - Number(validBefore);
+    const blocksSince = secondsSince > 0 ? BigInt(Math.floor(secondsSince / cfg.blockSeconds)) : 0n;
+    let hi = head.number - blocksSince + 300n; // margin for the estimate
+    if (hi > head.number) hi = head.number;
+    const floor = hi > SCAN_BLOCKS ? hi - SCAN_BLOCKS : 0n;
+    for (; hi >= floor; hi -= chunk) {
+      const tx = search(hi - chunk + 1n > floor ? hi - chunk + 1n : floor, hi);
+      if (tx) return tx;
     }
     return null;
   }
@@ -120,20 +136,32 @@ export function createBaseUsdc({
     const b = latestBlock();
     const at = `0x${b.number.toString(16)}`;
     if (authorizationUsed(auth.from, auth.nonce, at)) {
-      const tx = findAuthorizationTx(auth.from, auth.nonce, blockHint);
+      const tx = findAuthorizationTx(auth, blockHint);
       return tx ? { tx } : {};
     }
     return b.timestamp > Number(auth.validBefore) ? { expired: true } : {};
   }
 
-  /** Reads one bound USDC transfer from a transaction receipt, or null. */
-  function readTransfer(receipt, reference) {
+  /**
+   * Reads the USDC transfer bound to `reference` from a transaction receipt, or null. Nonces are
+   * unique per authorizer only, so one transaction may use the same nonce for several of them (a
+   * front-runner can arrange that). What the caller knows (`from`, or `to` and the least `amount`)
+   * tells them apart; if it does not, the answer is null.
+   */
+  function readTransfer(receipt, reference, { from, to, amount: least } = {}) {
     if (!receipt || big(receipt.status) !== 1n) return null;
     const logs = receipt.logs.filter((l) => evm.sameAddress(l.address, cfg.usdc));
     const used = logs.filter((l) => l.topics[0] === evm.TOPICS.authorizationUsed);
     const pick = reference !== undefined ? used.filter((l) => l.topics[2]?.toLowerCase() === reference.toLowerCase()) : used;
-    if (pick.length !== 1) return null;
-    const auth = pick[0];
+    let found = pick.map((l) => transferOf(l, logs, receipt)).filter(Boolean);
+    if (from !== undefined) found = found.filter((t) => evm.sameAddress(t.from, from));
+    if (found.length > 1 && to !== undefined && least !== undefined) {
+      return found.find((t) => evm.sameAddress(t.to, to) && BigInt(t.amount) >= amount(least)) ?? null;
+    }
+    return found.length === 1 ? found[0] : null;
+  }
+
+  function transferOf(auth, logs, receipt) {
     const from = evm.checksumAddress(`0x${auth.topics[1].slice(26)}`);
     // FiatToken emits AuthorizationUsed immediately before the Transfer it authorizes.
     const t = logs.find((l) => big(l.logIndex) === big(auth.logIndex) + 1n && l.topics[0] === evm.TOPICS.transfer);
@@ -149,9 +177,19 @@ export function createBaseUsdc({
   /**
    * Submits a signed authorization from the wallet in `home` (which pays the fee) and waits
    * until the outcome is definite. Returns { network, tx, fee } or throws: `settled: false`
-   * only when the authorization can no longer be used; otherwise TRANSFER_UNKNOWN.
+   * only when the authorization can no longer be used; otherwise the outcome is unknown.
+   * `fee` is what this wallet paid, whoever's transaction settled. Errors say it too: `fee` after
+   * our transaction was sent (the signed maximum if its receipt cannot be read), or
+   * `submitted: false` if it never was.
    */
-  function submit(home, { authorization: auth, signature, blockHint }) {
+  function submit(home, payment) {
+    let prepared;
+    try { prepared = prepare(home, payment); } catch (err) { throw Object.assign(err, { submitted: false }); }
+    return prepared.tx ? prepared : broadcast(payment, prepared);
+  }
+
+  /** Everything before sending. Returns a settlement if one already exists, else the signed transaction. */
+  function prepare(home, { authorization: auth, signature, blockHint }) {
     let submitter; let key; let raw; let hash; let estimate;
     // An authorization signed by this wallet never left this process before submission, so a
     // failure before sending is certain. One received from someone else may still be submitted
@@ -166,7 +204,7 @@ export function createBaseUsdc({
       try { valid = evm.recoverAddress(evm.authorizationDigest(domain, auth), signature) === evm.checksumAddress(auth.from); } catch { valid = false; }
       if (!valid) throw fail('INVALID_AUTHORIZATION'); // can never apply
       if (authorizationUsed(auth.from, auth.nonce)) {
-        const tx = findAuthorizationTx(auth.from, auth.nonce, blockHint);
+        const tx = findAuthorizationTx(auth, blockHint);
         if (tx) return { network, tx, fee: { asset: 'native', amount: '0' }, submittedBy: null };
         throw Object.assign(new ProtocolError('TRANSFER_UNKNOWN', 'authorization already used'), { settled: undefined });
       }
@@ -199,38 +237,48 @@ export function createBaseUsdc({
         if (inner?.settled === false) throw inner;
       }
       if (!shared) throw fail(code, err?.message);
-      throw Object.assign(new ProtocolError(code, err?.message), { settled: undefined, submitted: false });
+      throw Object.assign(new ProtocolError(code, err?.message), { settled: undefined });
     }
+    return { raw, hash, submitter, estimate };
+  }
 
+  function broadcast({ authorization: auth, blockHint }, { raw, hash, submitter, estimate }) {
     // From here the authorization has left this process: only the chain can say what happened.
     try { call('eth_sendRawTransaction', [raw]); } catch { /* outcome decided below */ }
+    let own = null; // our receipt, whatever its status: a reverted transaction costs gas too
+    const fee = () => ({
+      asset: 'native',
+      amount: (own ? big(own.gasUsed) * big(own.effectiveGasPrice) + big(own.l1Fee) : estimate).toString(),
+    });
     let expiredPolls = 0;
+    let waited = 0;
     const giveUp = (Number(auth.validBefore) + 180) * 1000;
     for (let poll = 0; poll < maxPolls; poll++) {
-      let receipt = null;
-      try { receipt = call('eth_getTransactionReceipt', [hash]); } catch { receipt = null; }
-      if (receipt && big(receipt.status) === 1n) {
-        const fee = big(receipt.gasUsed) * big(receipt.effectiveGasPrice) + big(receipt.l1Fee);
-        return { network, tx: hash, fee: { asset: 'native', amount: fee.toString() }, submittedBy: submitter };
+      try { own ??= call('eth_getTransactionReceipt', [hash]); } catch { /* read again on the next poll */ }
+      if (own && big(own.status) === 1n) return { network, tx: hash, fee: fee(), submittedBy: submitter };
+      let state = null;
+      try { state = settledState(auth, blockHint); } catch { state = null; }
+      // Settled, by us or by someone else. Wait a little for our own receipt, which tells our cost.
+      if (state?.tx && (own || ++waited >= FEE_POLLS)) {
+        return { network, tx: state.tx, fee: fee(), submittedBy: state.tx === hash ? submitter : null };
       }
-      try {
-        const state = settledState(auth, blockHint);
-        if (state.tx) return { network, tx: state.tx, fee: { asset: 'native', amount: '0' }, submittedBy: null };
-        expiredPolls = state.expired ? expiredPolls + 1 : 0;
-        if (expiredPolls >= 2) throw fail('TRANSFER_EXPIRED');
-      } catch (err) {
-        if (err?.settled === false) throw err;
+      expiredPolls = state?.expired ? expiredPolls + 1 : 0;
+      if (expiredPolls >= 2) throw Object.assign(fail('TRANSFER_EXPIRED'), { tx: hash, fee: fee() });
+      // Ours was mined and reverted: waiting changes nothing, and it would hold the signer's lock.
+      // The authorization may still be submitted by anyone who has it, so the outcome stays open.
+      if (own && !state?.tx && !state?.expired && (state || ++waited >= FEE_POLLS)) {
+        throw Object.assign(new ProtocolError('TRANSFER_REVERTED'), { tx: hash, fee: fee() });
       }
       if (now() > giveUp) break;
       sleep(pollMs);
     }
-    throw Object.assign(new ProtocolError('TRANSFER_UNKNOWN'), { tx: hash });
+    throw Object.assign(new ProtocolError('TRANSFER_UNKNOWN'), { tx: hash, fee: fee() });
   }
 
   function buildAuthorization(home, { asset: a, amount: value, payTo, reference, validSeconds = validitySeconds }) {
     if (assetKind(network, a) !== 'usdc') throw fail('UNSUPPORTED_ASSET');
     if (!/^0x[0-9a-f]{64}$/.test(reference ?? '')) throw fail('MISSING_REFERENCE');
-    if (!Number.isSafeInteger(validSeconds) || validSeconds < 10 || validSeconds > 3600) throw fail('INVALID_VALIDITY');
+    if (!Number.isSafeInteger(validSeconds) || validSeconds < 10 || validSeconds > MAX_VALIDITY) throw fail('INVALID_VALIDITY');
     const v = amount(value);
     if (v <= 0n) throw fail('INVALID_AMOUNT');
     let to;
@@ -309,6 +357,7 @@ export function createBaseUsdc({
       const t = Math.floor(now() / 1000);
       if (BigInt(auth.validAfter) > BigInt(t)) return 'NOT_YET_VALID';
       if (BigInt(auth.validBefore) < BigInt(t + minSecondsLeft)) return 'AUTHORIZATION_EXPIRED';
+      if (BigInt(auth.validBefore) > BigInt(t + MAX_VALIDITY)) return 'VALIDITY_TOO_LONG';
       if (!/^0x[0-9a-f]{64}$/.test(auth.nonce)) return 'INVALID_AUTHORIZATION';
       return null;
     },
@@ -320,12 +369,15 @@ export function createBaseUsdc({
       return authorizationUsed(auth.from, auth.nonce);
     },
 
-    /** Reads a settled transfer bound to `reference` from the chain, or null. */
-    confirm({ network: net, tx, reference }) {
+    /**
+     * Reads a settled transfer bound to `reference` from the chain, or null. `from`, or `to` and
+     * `amount`, select it if the transaction used the same nonce for several authorizers.
+     */
+    confirm({ network: net, tx, reference, from, to, amount: least }) {
       if (net !== network || !/^0x[0-9a-f]{64}$/.test(tx ?? '')) return null;
       checkNetwork();
       const receipt = call('eth_getTransactionReceipt', [tx]);
-      const t = readTransfer(receipt, reference);
+      const t = readTransfer(receipt, reference, { from, to, amount: least });
       if (!t) return null;
       let final = true;
       if (requireFinalized) {

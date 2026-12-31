@@ -105,8 +105,9 @@ public enum Schema {
     }
 
     /// The schemas.json format of a `sig` member. Used by signature verification.
+    /// Exactly three members: others would not be signed but would change the digest (SPEC 1.3).
     public static func sigFormatValid(_ v: JSON?) -> Bool {
-        guard let s = v, s.objectValue != nil, s["alg"]?.stringValue == "ed25519",
+        guard let s = v, s.objectValue?.count == 3, s["alg"]?.stringValue == "ed25519",
               let k = s["key"]?.stringValue, isKey(k),
               let val = s["value"]?.stringValue, val.utf8.count == 86, val.utf8.allSatisfy(isB64) else { return false }
         return true

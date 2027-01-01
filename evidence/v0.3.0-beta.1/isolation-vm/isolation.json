@@ -1,0 +1,12 @@
+{
+  "mode": "account",
+  "isolation": "verified",
+  "networks": [
+    {
+      "network": "aezsim:testnet",
+      "testnet": true,
+      "adapter": "sim-ledger"
+    }
+  ],
+  "reasons": []
+}

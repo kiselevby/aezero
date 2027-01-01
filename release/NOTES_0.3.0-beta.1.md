@@ -46,7 +46,8 @@ Received payment authorizations may be valid for at most 3600 seconds (`VALIDITY
 
 ## Updating
 
-- **Isolated signer: run the installer again.** The signer uses its own copy of the code, so updating the npm package alone leaves the old code running. Use `sudo node signer/install.js` **with the same options as before** (`--base-sepolia`, `--base-rpc`, `--sim-state`, `--agent-user`): the configuration is written again. Keys, ledger and mandate are kept.
+- **Isolated signer: run the installer again.** The signer uses its own copy of the code, so updating the npm package alone leaves the old code running. Use `sudo node signer/install.js` **with the same options as before** (`--base-sepolia`, `--base-rpc`, `--sim-state`, `--agent-user`): the configuration is written again. Keys and ledger are kept. **The installer offers the default mandate again:** if you use your own mandate, answer `N`, and do not pass `--yes`, or the default one replaces it.
+- **Installer and npm:** run the installer from a global installation (`npm install -g aezero@beta`) or from the repository. From a project-local `npm install` it stops with `ENOENT ... node_modules/@noble` and changes nothing that is in use.
 - **Data:** no migration. Homes created by 0.2.0-beta.0 and 0.3.0-beta.0 keep working, receipts verify in both directions, and earlier spending still counts.
 - **Budgets may look smaller.** Where the fee of an old attempt was never recorded, its maximum now counts against the period limit.
 
@@ -63,7 +64,8 @@ Received payment authorizations may be valid for at most 3600 seconds (`VALIDITY
 | Base Sepolia, live | 15/15; through MCP 14/14; faults 13/13 |
 | Stellar testnet, live | 11/11; faults 5/5 |
 | x402 with the official SDK, live | 3/3, including the public facilitator |
-| **Isolation in a Linux VM, installers** | **Not repeated for this release** |
+| Isolation in a Linux VM (run after publication, 2027-01-01) | access audit, mandate regression and update from 0.3.0-beta.0 as expected; two installer limitations, see "Updating" |
+| macOS installer | **Not run** |
 
 These are the developer's own tests.
 

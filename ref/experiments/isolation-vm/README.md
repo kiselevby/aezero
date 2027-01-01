@@ -59,6 +59,18 @@ The isolated signer adds about 115 ms per payment here (sudo and a separate proc
 2. **Lock timeout under load.** In an earlier run with the 10 s DNS delay, 18 of 20 concurrent payments were refused with `SIGNER_BUSY` (the lock timeout is 10 s). Safe, but an agent that pays in bursts needs to retry.
 3. **Packaging.** The installer copies `LICENSE`; a package without it fails to install. Publishable packages include it.
 
+## Repeated for 0.3.0-beta.1 (2027-01-01; raw data in `evidence/v0.3.0-beta.1/isolation-vm/`)
+
+Same environment and scripts, with the package downloaded from the npm registry. The access audit and R1–R6 gave the same results as above, and the signer reported `isolation: verified`. Timing: median 357 ms, p95 413 ms (0.2 in the same run: 220 ms, 242 ms).
+
+New checks (`upgrade.sh`):
+
+| Test | Result |
+|---|---|
+| U1 the 0.3.0-beta.1 installer over a 0.3.0-beta.0 in use, same options | Code replaced; keys, identity, ledger and operator key unchanged. 6 payments before, then 4 paid and 2 refused with `OVER_PERIOD_LIMIT`: earlier spending still counts. **The mandate was signed again with the default limits** (`--yes`) |
+| U2 the installer from a project-local `npm install` | **Fails** (`ENOENT`): it expects `@noble` inside the package directory, and npm places it beside the package. The signer in use keeps working. A global installation has the expected layout |
+| U3 uninstall | Code and sudo rule removed, state kept |
+
 ## What this test does not show
 
 - It checks the access-control preconditions and the mandate logic through the normal interface. It does not try to defeat the isolation. That is for an independent security review (`spec/SECURITY_REVIEW.md`), a 1.0 criterion.

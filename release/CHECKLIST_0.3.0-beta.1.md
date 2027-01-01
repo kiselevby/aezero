@@ -11,7 +11,7 @@
 | A3 | Homes of 0.2.0-beta.0 and 0.3.0-beta.0 work with this version (`ref/experiments/compat-0.2.mjs`) | Done |
 | A4 | The extracted capsule runs its own tests, its command-line tool and its MCP server | Done |
 | A5 | Live runs on Base Sepolia, the Stellar testnet and with the x402 SDK, faults included (`evidence/v0.3.0-beta.1/`) | Done |
-| A6 | Isolation tests and a repeated installation in a disposable VM | **Not done** |
+| A6 | Isolation tests and a repeated installation in a disposable VM | Done on 2027-01-01, after publication (`evidence/v0.3.0-beta.1/isolation-vm/`) |
 
 Artifacts: `sh release/build-artifacts.sh <dir>` on the release commit, and the wheel with `SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) python3 -m pip wheel implementations/python --no-deps --no-build-isolation -w <dir>`. Two builds must give the same SHA-256.
 
@@ -38,4 +38,4 @@ The commits describe the defects of 0.3.0-beta.0. Do steps 1–4 in one sitting,
 | Zenodo | version DOI 10.5281/zenodo.25866185; concept DOI 10.5281/zenodo.25258570 | listed by the Zenodo API |
 | Earlier versions | npm 0.1.1, 0.2.0-beta.0 and 0.3.0-beta.0 deprecated; PyPI 0.3.0b0 yanked; warning added to the GitHub release of 0.3.0-beta.0. Nothing was deleted | read back from the registries |
 
-Still open: A6 (isolation tests and a repeated installation in a disposable VM) was not done before publication.
+A6 was done after publication, with the package from the npm registry. Found, not fixed in this version: the installer fails from a project-local `npm install` (it expects `@noble` inside the package directory), and running it again with `--yes` replaces the operator's mandate with the default one.

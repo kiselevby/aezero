@@ -69,6 +69,13 @@ test('initialize, tools/list, and ping follow MCP', async () => {
   }
 });
 
+test('the server reports the version of its package', async () => {
+  const { agent } = await world();
+  const res = await handle(agent, { jsonrpc: '2.0', id: nextId++, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(res.result.serverInfo.version, pkg.version);
+});
+
 test('no tool can grant authority, sign for the operator, or create funds', async () => {
   const ctx = await createContext({ AEZERO_SIGNER: 'local', AEZERO_HOME: path.join(tmpDir(), 'h') });
   const { tools } = (await handle(ctx, { jsonrpc: '2.0', id: 1, method: 'tools/list' })).result;

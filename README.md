@@ -4,7 +4,7 @@ A minimal open protocol for delegating financial authority to autonomous AI agen
 
 No servers. No accounts. No token. No custody. No owner.
 
-> **0.3.0-beta.0 (pre-release, draft 0.3): test networks only. Not audited: no independent security review and no adversarial test of the signer isolation have been done. Never use with real funds.** Earlier versions are 0.1.1 (stable) and 0.2.0-beta.0 (pre-release); their descriptions below are unchanged.
+> **0.3.0-beta.1 (pre-release, draft 0.3): test networks only. Not audited: no independent security review and no adversarial test of the signer isolation have been done. Never use with real funds.** It fixes security defects of 0.3.0-beta.0, which should no longer be used. Earlier versions are 0.1.1 (stable) and 0.2.0-beta.0 (pre-release); their descriptions below are unchanged.
 
 | Primitive | What it defines |
 |---|---|
@@ -98,7 +98,7 @@ AEZERO's HTTP 402 binding is compatible with the x402 `extensions` object; it is
 
 Implemented networks: two simulated test networks, the public Stellar test network, and Base Sepolia USDC (0.2.0-beta) (optional adapters, test assets only). See [`VALIDATION.md`](VALIDATION.md).
 
-**0.3.0-beta.0 (pre-release, test networks only):** three primitives (identity, mandate, payment); an isolated signer that holds keys, ledger and mandate outside the agent's account; fees count against the mandate; strict signature and JSON rules; x402 version 2 as the HTTP binding. Operating systems for the isolated signer: Linux tested (in a disposable VM), macOS experimental (installer not validated), Windows test networks only (no isolated signer). The protocol itself requires the isolation properties, not an operating system. Details and remaining risks: [`VALIDATION.md`](VALIDATION.md) ("Draft 0.3"), [`ref/signer/README.md`](ref/signer/README.md), [`RELEASE_NOTES_0.3.md`](RELEASE_NOTES_0.3.md).
+**0.3.0-beta (pre-release, test networks only; current: 0.3.0-beta.1):** three primitives (identity, mandate, payment); an isolated signer that holds keys, ledger and mandate outside the agent's account; fees count against the mandate; strict signature and JSON rules; x402 version 2 as the HTTP binding. Operating systems for the isolated signer: Linux tested (in a disposable VM), macOS experimental (installer not validated), Windows test networks only (no isolated signer). The protocol itself requires the isolation properties, not an operating system. Details and remaining risks: [`VALIDATION.md`](VALIDATION.md) ("Draft 0.3"), [`ref/signer/README.md`](ref/signer/README.md), [`RELEASE_NOTES_0.3.md`](RELEASE_NOTES_0.3.md), [`release/NOTES_0.3.0-beta.1.md`](release/NOTES_0.3.0-beta.1.md).
 
 ## Implementing AEZERO
 

@@ -47,7 +47,24 @@ test('the extracted capsule passes its own compatibility tests offline', { skip:
   fs.writeFileSync(path.join(dir, 'c.tar'), tar);
   spawnSync('tar', ['-xf', path.join(dir, 'c.tar'), '-C', dir]);
   const root = path.join(dir, name, 'ref');
-  const files = fs.readdirSync(path.join(root, 'test')).filter((f) => f.endsWith('.test.js') && f !== 'capsule.test.js');
-  const run = spawnSync(process.execPath, ['--test', ...files.map((f) => `test/${f}`)], { cwd: root, encoding: 'utf8' });
-  assert.equal(run.status, 0, run.stdout.slice(-2000));
+  // Without load.test.js: it runs next to this test and is sensitive to a second copy of itself.
+  const files = fs.readdirSync(path.join(root, 'test')).filter((f) => f.endsWith('.test.js') && f !== 'capsule.test.js' && f !== 'load.test.js');
+  // Inside a test run the variable below makes a nested `node --test` skip every file and exit 0.
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const runTests = (names) => {
+    const run = spawnSync(process.execPath, ['--test', '--test-concurrency=2', '--test-reporter=tap', ...names.map((f) => `test/${f}`)], { cwd: root, env, encoding: 'utf8' });
+    assert.equal(run.status, 0, run.stdout.split('\n').filter((l) => /not ok|Cannot find/.test(l)).join('\n'));
+    assert.ok(Number(run.stdout.match(/^# pass (\d+)/m)?.[1]) >= names.length, 'the nested run executed the tests');
+  };
+  // Everything but the Base adapter works with no dependency installed.
+  const needsLibraries = ['audit-fixes', 'base-lifecycle', 'base-usdc', 'mcp-base', 'x402'].map((n) => `${n}.test.js`);
+  runTests(files.filter((f) => !needsLibraries.includes(f)));
+  // The command-line tool and the MCP server of the capsule load as well.
+  const cli = spawnSync(process.execPath, ['src/cli.js'], { cwd: root, env, encoding: 'utf8' });
+  assert.doesNotMatch(cli.stderr, /ERR_MODULE_NOT_FOUND/);
+  const mcp = spawnSync(process.execPath, ['mcp/server.js'], { cwd: root, env: { ...env, AEZERO_HOME: path.join(dir, 'home'), AEZERO_SIGNER: 'local' }, input: '', encoding: 'utf8' });
+  assert.doesNotMatch(mcp.stderr, /ERR_MODULE_NOT_FOUND/);
+  // The Base adapter needs the two pinned libraries, here the ones installed next to this test.
+  fs.symlinkSync(new URL('../node_modules', import.meta.url).pathname, path.join(root, 'node_modules'));
+  runTests(needsLibraries);
 });

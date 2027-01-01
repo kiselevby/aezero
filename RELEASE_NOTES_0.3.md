@@ -1,5 +1,7 @@
 # AEZERO 0.3.0-beta.0 (pre-release)
 
+> **Superseded by 0.3.0-beta.1**, which fixes security defects of this version. Do not use 0.3.0-beta.0. See [`release/NOTES_0.3.0-beta.1.md`](release/NOTES_0.3.0-beta.1.md).
+
 > **Test networks only. Not audited.** No independent security review and no adversarial test of the signer isolation have been done. Never use with real funds. Mainnet is disabled.
 
 AEZERO is a minimal open protocol for delegating financial authority to autonomous AI agents: an agent can spend money without possessing the authority to exceed its mandate.

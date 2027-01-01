@@ -257,7 +257,7 @@ Nothing in this section is published. The sections above describe released versi
 
 Mainnet is a separate decision and needs, at least, an independent review of the signer isolation.
 
-## Fixes after 0.3.0-beta.0 (unreleased)
+## Fixes in 0.3.0-beta.1
 
 A second internal adversarial audit of 0.3.0-beta.0 (2026-12-31) found four high-severity defects in the reference implementation. It was internal, so it does not replace an independent audit, and it did not cover the isolated signer (`ref/signer`) as an area. All four are fixed, with regression tests in `ref/test/audit-fixes.test.js`.
 
@@ -280,6 +280,8 @@ The medium findings of the same audit are fixed as well, with tests in the same 
 | 10 | A payer's block hint could start a scan of the whole chain under the signer lock, or hide the settlement | One query at the hint, then a bounded range before the expiry |
 | 11 | Unsigned members inside `sig` changed a document's digest, so an approval could be used twice and the same terms paid twice | **Protocol rule:** `sig` has exactly three members (SPEC 1.3, `schemas.json`, a negative vector). All three implementations follow it |
 
-Checks: reference suite 154/154 (17 of these tests are for the medium findings and failed before the fixes), Python 61/61, Swift end-to-end 113/113 and its vector self-test, interoperability 18/18 (Python) and 15/15 (Swift), offline x402 interoperability 5/5. Not repeated: live runs on Base Sepolia and the Stellar testnet, and the isolation tests in a VM.
+Checks: reference suite 155/155 (17 of these tests are for the medium findings and failed before the fixes), Python 61/61, Swift end-to-end 113/113 and its vector self-test, interoperability 18/18 (Python) and 15/15 (Swift), offline x402 interoperability 5/5, homes of 0.2.0-beta.0 and 0.3.0-beta.0 usable with this version (`evidence/v0.3/compat-0.3.0-beta.1.txt`). Not repeated: live runs on Base Sepolia and the Stellar testnet, and the isolation tests in a VM.
+
+**Packaging defect found while preparing this release:** the 0.3.0-beta.0 capsule lacked `ref/signer`, so its command-line tool and MCP server did not start. The test meant to catch this ran nothing: a nested `node --test` inherits `NODE_TEST_CONTEXT`, skips every file and exits 0. The test now clears that variable and requires executed tests; it failed on the old contents and passes on the new ones.
 
 **Still open from the same audit:** the low findings, among them ledger growth from unpaid offers, a lagging Stellar replica that can make an applied payment look expired, and text rules of SPEC 1.1 that some Node entry points do not apply.

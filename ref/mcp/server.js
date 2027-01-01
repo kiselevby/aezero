@@ -29,7 +29,7 @@ import { readSupport } from '../ext/support.js';
 import { connect } from '../signer/client.js';
 import { ServiceError } from '../signer/service.js';
 
-const VERSION = '0.3.0-dev';
+const VERSION = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
 const PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_LINE = 1024 * 1024;
 

@@ -1,6 +1,6 @@
 # Release checklist — AEZERO 0.3.0-beta.1 (pre-release, test networks only)
 
-**Nothing is published.** Every step in section B needs the owner's explicit approval and the owner's own accounts. Mainnet stays disabled.
+**Published on 2027-01-01** with the owner's approval; the record is in section C. Mainnet stays disabled.
 
 ## A. Prepared and verified locally
 
@@ -26,3 +26,16 @@ The commits describe the defects of 0.3.0-beta.0. Do steps 1–4 in one sitting,
 5. **MCP Registry.** Publish `release/mcp-registry/server.json` after the npm package is live.
 6. **Withdraw 0.3.0-beta.0.** `npm deprecate aezero@0.3.0-beta.0 "Security defects; use 0.3.0-beta.1"`; yank `0.3.0b0` on PyPI; decide about npm 0.1.1 (`latest`) and 0.2.0-beta.0, which have finding 12 too (Python 0.1.1 does not), and 0.2.0-beta.0 also 13; add a warning to the GitHub release of 0.3.0-beta.0. Optional: a GitHub security advisory.
 7. **After publishing.** Compare the SHA-256 of every published file with `SHA256SUMS`, install from each registry in a clean directory, and add the version DOI to `CITATION.cff`.
+
+## C. Publication record (2027-01-01)
+
+| Channel | Result | Check |
+|---|---|---|
+| npm | `aezero@0.3.0-beta.1`, tag `beta`; `latest` stays 0.1.1 | registry integrity (SHA-512) equals the local tarball; clean install starts the command-line tool and the MCP server |
+| PyPI | `aezero 0.3.0b1` (pre-release) | PyPI SHA-256 equals `SHA256SUMS`; clean install imports and starts `aezero-py` |
+| GitHub | pre-release `v0.3.0-beta.1` on `f3223f7`; earlier tags unchanged | assets re-downloaded; all four match `SHA256SUMS` |
+| MCP Registry | `io.github.kiselevby/aezero` 0.3.0-beta.1, active, latest | published with `mcp-publisher` 1.8.67, checksum checked |
+| Zenodo | version DOI 10.5281/zenodo.25866185; concept DOI 10.5281/zenodo.25258570 | listed by the Zenodo API |
+| Earlier versions | npm 0.1.1, 0.2.0-beta.0 and 0.3.0-beta.0 deprecated; PyPI 0.3.0b0 yanked; warning added to the GitHub release of 0.3.0-beta.0. Nothing was deleted | read back from the registries |
+
+Still open: A6 (isolation tests and a repeated installation in a disposable VM) was not done before publication.

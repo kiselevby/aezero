@@ -1,0 +1,65 @@
+{
+  "network": "eip155:84532",
+  "sdk": "2.34.0",
+  "facilitator": "https://x402.org/facilitator",
+  "startedAt": "2027-01-01T02:48:23.565Z",
+  "results": [
+    {
+      "name": "L1: official @x402/fetch client -> AEZERO payee, live, no facilitator",
+      "ok": true,
+      "status": 200,
+      "settlement": {
+        "success": true,
+        "transaction": "0x965f632f3ca5714c20a7ded75a46150b88b4e98148cb6fb28fa2294e85e24670",
+        "network": "eip155:84532",
+        "payer": "0xc207164eF0763060272bF90D4139463E69E6c7B6",
+        "amount": "10000"
+      },
+      "payeeUsdcBefore": "5700000",
+      "payeeUsdcAfter": "5710000",
+      "bound": false
+    },
+    {
+      "name": "L2: AEZERO client -> @x402/express server with the public facilitator (https://x402.org/facilitator)",
+      "ok": true,
+      "status": 200,
+      "settlement": {
+        "success": true,
+        "payer": "0x3418AD9A1e1620b5d34c092A1c0B656C9fa727aC",
+        "transaction": "0x7c9b95fe893dc26abef30ae058627649b6fb9a1938f5a21c65c39bb549ae9bc1",
+        "network": "eip155:84532"
+      },
+      "payToUsdcBefore": "1770000",
+      "payToUsdcAfter": "1780000",
+      "receipt": {
+        "network": "eip155:84532",
+        "tx": "0x7c9b95fe893dc26abef30ae058627649b6fb9a1938f5a21c65c39bb549ae9bc1"
+      }
+    },
+    {
+      "name": "L3: AEZERO client -> @x402/express server running the official SDK facilitator itself, live",
+      "ok": true,
+      "status": 200,
+      "gasFundingTx": "0xd6f85585f97b1aff78c38980bd9f87739f2b0f829d014ed52ef80eb14926412d",
+      "settlement": {
+        "success": true,
+        "transaction": "0xe90275f565c851d8cd807486eb50b8b5f71cff6aaa3f7624469464f137d1d7ec",
+        "network": "eip155:84532",
+        "payer": "0x3418AD9A1e1620b5d34c092A1c0B656C9fa727aC"
+      },
+      "payToUsdcBefore": "1780000",
+      "payToUsdcAfter": "1790000",
+      "receipt": {
+        "network": "eip155:84532",
+        "tx": "0xe90275f565c851d8cd807486eb50b8b5f71cff6aaa3f7624469464f137d1d7ec"
+      }
+    }
+  ],
+  "funding": {
+    "status": "paid",
+    "tx": "0x26b8c5686f07d62b2e230403c39fd28ad3e5b27cc5e708b81fda6a2048863fce",
+    "account": "0xc207164eF0763060272bF90D4139463E69E6c7B6"
+  },
+  "finishedAt": "2027-01-01T02:49:02.021Z",
+  "ok": true
+}

@@ -76,7 +76,7 @@ const r = fetchPaid({ signer, url });           // pays an x402 server under the
 - **Payee settles** (`signer.pay(request, { settle: 'payee' })`, and every x402 payment): the payer only signs; the payee submits with `payee.acceptAuthorization(...)` and pays the fee. The payer needs test USDC only.
 - Fees are capped by `maxFeeWei` (gas and the L1 data fee), recorded in the ledger, and count against the mandate: without a `native` limit for fees, a payment that may cost a fee is refused (`FEES_NOT_ALLOWED`).
 - An ambiguous submission stays `pending` until the authorization is either found on the chain or has expired unused; `signer.reconcile()` resolves it.
-- The RPC endpoint is your choice; the public default is rate limited.
+- The RPC endpoint is your choice; the public default is rate limited. It must serve contract state at earlier blocks: `reconcile()` uses it to find a settlement.
 
 Offline tests: `test/base-usdc.test.js`, `test/x402.test.js` (a simulated chain, `test/fake-evm.js`). Interoperability with the official x402 SDK: `interop/x402/`.
 

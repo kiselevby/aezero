@@ -30,13 +30,11 @@ export const NETWORKS = Object.freeze({
     usdc: '0x036CbD53842c5426634e7929541eC2318f3dCF7e',
     domain: { name: 'USDC', version: '2' },
     rpc: 'https://sepolia.base.org',
-    blockSeconds: 2,
   }),
 });
 
 const GAS_PRICE_ORACLE = '0x420000000000000000000000000000000000000F';
 const MAX_VALIDITY = 3600; // seconds (SPEC Appendix A)
-const SCAN_BLOCKS = 50_000n;
 const FEE_POLLS = 5; // how long to wait for our own receipt once the outcome itself is known
 const sleepCell = new Int32Array(new SharedArrayBuffer(4));
 const sleep = (ms) => Atomics.wait(sleepCell, 0, 0, ms);
@@ -54,7 +52,7 @@ function assetKind(network, asset) {
 
 export function createBaseUsdc({
   network = BASE_SEPOLIA, rpc, http = httpSync, validitySeconds = 120, maxFeeWei = 50_000_000_000_000n,
-  pollMs = 2000, maxPolls = 200, requireFinalized = false, logChunk = 2000, now = () => Date.now(),
+  pollMs = 2000, maxPolls = 200, requireFinalized = false, logChunk = 200, now = () => Date.now(),
 } = {}) {
   const cfg = NETWORKS[network];
   if (!cfg) throw new ProtocolError('UNSUPPORTED_NETWORK', `${network} (this beta supports ${BASE_SEPOLIA} only)`);
@@ -99,8 +97,8 @@ export function createBaseUsdc({
     return { number: big(b.number), timestamp: Number(big(b.timestamp)), baseFee: big(b.baseFeePerGas) };
   }
 
-  /** Finds the transaction that used an authorization, in a bounded number of log queries. */
-  function findAuthorizationTx({ from, nonce, validBefore }, blockHint) {
+  /** Finds the transaction that used an authorization, in a bounded number of queries. */
+  function findAuthorizationTx({ from, nonce }, blockHint) {
     const head = latestBlock();
     const topics = [evm.TOPICS.authorizationUsed, evm.hex(Buffer.concat([Buffer.alloc(12), evm.fromHex(evm.checksumAddress(from), 20)])), nonce];
     const chunk = BigInt(logChunk);
@@ -114,17 +112,22 @@ export function createBaseUsdc({
       const tx = search(hint, hint + chunk - 1n < head.number ? hint + chunk - 1n : head.number);
       if (tx) return tx;
     }
-    // A used authorization was applied before `validBefore`: search a bounded range back from there.
-    const secondsSince = head.timestamp - Number(validBefore);
-    const blocksSince = secondsSince > 0 ? BigInt(Math.floor(secondsSince / cfg.blockSeconds)) : 0n;
-    let hi = head.number - blocksSince + 300n; // margin for the estimate
-    if (hi > head.number) hi = head.number;
-    const floor = hi > SCAN_BLOCKS ? hi - SCAN_BLOCKS : 0n;
-    for (; hi >= floor; hi -= chunk) {
-      const tx = search(hi - chunk + 1n > floor ? hi - chunk + 1n : floor, hi);
-      if (tx) return tx;
+    // Find the block in which the authorization became used from the contract's state at earlier
+    // blocks: back from the head in growing steps, then by halving. This needs no assumption about
+    // block times, which a network may change, and the whole chain takes some 50 reads.
+    const usedAt = (block) => authorizationUsed(from, nonce, `0x${block.toString(16)}`);
+    let used = head.number;
+    let unused = used;
+    for (let step = chunk; ; step *= 2n) {
+      unused = used > step ? used - step : 0n;
+      if (unused === 0n || !usedAt(unused)) break;
+      used = unused;
     }
-    return null;
+    while (used - unused > 1n) {
+      const middle = (used + unused) / 2n;
+      if (usedAt(middle)) used = middle; else unused = middle;
+    }
+    return search(used, used);
   }
 
   /**

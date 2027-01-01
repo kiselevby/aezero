@@ -84,9 +84,9 @@ try {
 
   // 2. Spend: the agent buys from the provider; the provider verifies.
   const req = await provider.call('payment_request', { network: BASE_SEPOLIA, amount: '100000', asset: USDC, memo: 'MCP live cycle resource' });
-  const prepared = await agent.call('payment_prepare', { offer: req.http402Body });
+  const prepared = await agent.call('payment_prepare', { offer: req.request });
   check('agent prepares the payment (no money moves): allow', prepared.evaluation?.decision === 'allow');
-  const paid = await agent.call('payment_pay', { offer: req.http402Body });
+  const paid = await agent.call('payment_pay', { offer: req.request });
   check('agent pays the provider within policy', paid.status === 'paid', { status: paid.status, reasons: paid.reasons });
   step('agent-paid-provider', { tx: paid.receipt?.settlement.tx });
   const verified = await provider.call('payment_verify', { receipt: paid.receipt });
@@ -102,12 +102,13 @@ try {
 
   // 4. Limits and boundaries.
   const big = await provider.call('payment_request', { network: BASE_SEPOLIA, amount: '600000', asset: USDC });
-  const denied = await agent.call('payment_pay', { offer: big.http402Body });
+  const denied = await agent.call('payment_pay', { offer: big.request });
   check('a payment over the operator limit is denied, nothing sent', denied.status === 'denied', { reasons: denied.reasons });
   const mainnet = await agent.call('wallet_create', { network: 'eip155:8453' });
   check('Base mainnet cannot be used through MCP', mainnet.isError === true, { code: mainnet.error?.code });
   const status = await agent.call('payment_status', { request: offer.digest, reconcile: true });
-  check('status: income received, nothing left open', status.asPayee === 'received' && status.reconciled.asPayer.length === 0 && status.reconciled.asPayee.length === 0);
+  const left = [...status.reconciled.asPayer.filter((x) => x.status === 'unresolved'), ...status.reconciled.asPayee.filter((x) => x.request === offer.digest)];
+  check('status: income received, nothing of this run left open', status.asPayee === 'received' && left.length === 0, { asPayee: status.asPayee, left: left.length });
   const bal = await agent.call('wallet_balance', { network: BASE_SEPOLIA, asset: USDC });
   step('agent-balance', { usdc: bal.balances[0].balance });
   void tools;

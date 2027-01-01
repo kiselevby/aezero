@@ -1,0 +1,45 @@
+{
+  "network": "stellar:testnet",
+  "startedAt": "2027-01-01T02:44:10Z",
+  "checks": [
+    {
+      "check": "504 after submission: the payment is found and reported as paid",
+      "pass": true,
+      "status": "paid",
+      "tx": "b21b7f7d8825b55c3207d417c0d2bc751ed549159cf02ef2405e50f76d820286"
+    },
+    {
+      "check": "node down after submission: unresolved, not \"not paid\"",
+      "pass": true,
+      "status": "unresolved",
+      "reasons": [
+        "TRANSFER_UNRESOLVED"
+      ]
+    },
+    {
+      "check": "node down after submission: paying the same terms again is refused",
+      "pass": true,
+      "reasons": [
+        "PAYMENT_PENDING"
+      ]
+    },
+    {
+      "check": "node down after submission: reconcile finds it, and the network has one transaction",
+      "pass": true,
+      "status": "paid",
+      "tx": "4d055dcf8c9802d1c38c99074523830c704a67efcf321cb2d46e22b7e819bd71"
+    },
+    {
+      "check": "applied and failed: refused, and its fee is in the ledger, exactly",
+      "pass": true,
+      "reasons": [
+        "TRANSFER_REJECTED"
+      ],
+      "tx": "be8a34b034995ad68c27c622ee707cc262f7f42aa6e5bb539095944802524c4f",
+      "ledger": "100",
+      "network": "100"
+    }
+  ],
+  "finishedAt": "2027-01-01T02:45:24Z",
+  "ok": true
+}

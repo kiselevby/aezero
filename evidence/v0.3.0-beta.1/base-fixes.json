@@ -1,0 +1,87 @@
+{
+  "network": "eip155:84532",
+  "startedAt": "2027-01-01T02:42:33Z",
+  "checks": [
+    {
+      "check": "overtaken settlement: the payment is accepted with the transaction that settled it",
+      "pass": true,
+      "settledBy": "0x6c9768fca5d25edb30f57aa2cce314a3bfc85d7caa389bb26feace1b57bcba38",
+      "ownReverted": "0x1004aa751a36e4f158cd8392804eeeb938a09d32ca197eb1fd61444a6243735f"
+    },
+    {
+      "check": "overtaken settlement: the gas of the reverted transaction is in the ledger, exactly",
+      "pass": true,
+      "ledger": "245378987135",
+      "network": "245378987135"
+    },
+    {
+      "check": "finding 10: a hint far back does not hide the settlement",
+      "pass": true,
+      "rpcCalls": 18
+    },
+    {
+      "check": "finding 10: no hint does not hide the settlement",
+      "pass": true,
+      "rpcCalls": 17
+    },
+    {
+      "check": "finding 10: a hint in the future does not hide the settlement",
+      "pass": true,
+      "rpcCalls": 18
+    },
+    {
+      "check": "finding 3: a copied authorization without a receipt is refused, and nothing is sent",
+      "pass": true,
+      "code": "AUTHORIZATION_ALREADY_USED",
+      "applied": "0xdd07d45ad624451ea64262b11b4545edb0b2c061a55b7bf04aef6cb603e8ed0f"
+    },
+    {
+      "check": "finding 10: an old settlement is found without a hint",
+      "pass": true,
+      "settledAt": "2026-12-16T00:43:28Z",
+      "rpcCalls": 45
+    },
+    {
+      "check": "cancelled authorization: not accepted, and the signer is free again within a minute",
+      "pass": true,
+      "code": "SETTLEMENT_UNRESOLVED",
+      "reason": "TRANSFER_REVERTED",
+      "seconds": 11,
+      "ownReverted": "0x861c0b6500330b271d2d9192fcf9011eaf36891b06d150e922a8344f5b3e5ed5"
+    },
+    {
+      "check": "cancelled authorization: the gas of the reverted transaction is in the ledger, exactly",
+      "pass": true,
+      "ledger": "245378766545",
+      "network": "245378766545"
+    },
+    {
+      "check": "cancelled authorization: reconcile does not credit it",
+      "pass": true,
+      "status": "unresolved"
+    },
+    {
+      "check": "finding 6: an authorization valid for two hours is refused before any entry or fee",
+      "pass": true,
+      "code": "VALIDITY_TOO_LONG"
+    },
+    {
+      "check": "lost answer: the payment stays open, its greatest possible fee counts, and the terms cannot be paid again",
+      "pass": true,
+      "status": "unresolved",
+      "retry": [
+        "PAYMENT_PENDING"
+      ],
+      "feeCounted": "1203223674158",
+      "feePaid": "499376348415"
+    },
+    {
+      "check": "lost answer: reconcile finds the payment and the payee accepts it",
+      "pass": true,
+      "status": "paid",
+      "tx": "0x259a5505a9cf68ecd79a31050682691d561bba4c2fe89fd6a462cbfd23f975ec"
+    }
+  ],
+  "finishedAt": "2027-01-01T02:46:45Z",
+  "ok": true
+}

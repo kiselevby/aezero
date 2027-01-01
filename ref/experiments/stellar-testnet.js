@@ -13,7 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import {
-  Home, createIdentity, setOperator, generateKey, createPolicy, Signer, Payee, paymentRequired402, extractFrom402, digest,
+  Home, createIdentity, setOperator, generateKey, createPolicy, Signer, Payee, digest,
 } from '../src/index.js';
 import { createStellarTestnet, STELLAR_TESTNET } from '../net/stellar.js';
 import { httpSync } from '../net/http-sync.js';
@@ -22,6 +22,7 @@ import { readSupport } from '../ext/support.js';
 
 const HORIZON = process.env.AEZERO_STELLAR_HORIZON ?? 'https://horizon-testnet.stellar.org';
 const XLM = 10_000_000n;
+const time = (ms) => new Date(ms).toISOString().replace(/\.\d+Z$/, 'Z'); // SPEC 1.5: no fractional seconds
 const xlm = (n) => (BigInt(n) * XLM).toString();
 
 export function runStellarLifecycle({ dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aezero-stellar-')) } = {}) {
@@ -44,7 +45,7 @@ export function runStellarLifecycle({ dir = fs.mkdtempSync(path.join(os.tmpdir()
     const wallet = signer.createWallet(STELLAR_TESTNET);
     if (limits) {
       home.writeJson('policy.json', createPolicy(operator, {
-        agent: identity.id, issued: new Date(Date.now() - day).toISOString(), expires: new Date(Date.now() + 30 * day).toISOString(),
+        agent: identity.id, issued: time(Date.now() - day), expires: time(Date.now() + 30 * day),
         mainnet: false, networks: [STELLAR_TESTNET], payees: ['*'],
         limits: [{ network: STELLAR_TESTNET, asset: 'native', ...limits }],
       }));
@@ -83,11 +84,11 @@ export function runStellarLifecycle({ dir = fs.mkdtempSync(path.join(os.tmpdir()
     if (!f.ok) throw new Error(`faucet failed for ${p.name}: HTTP ${f.status}`);
   }
 
-  // 4. The agent sells a service (SHA-256 notarization) for 20 XLM through an HTTP 402 offer.
+  // 4. The agent sells a service (SHA-256 notarization) for 20 XLM with signed payment terms sent as plain JSON.
   const job = 'Quarterly report, final version';
   const offerRequest = agent.payee.request({ network: STELLAR_TESTNET, amount: xlm(20), memo: 'notarize: sha256 of submitted text', ttlSeconds: 600 });
-  const offer = paymentRequired402(offerRequest);
-  const paid = customer.signer.pay(extractFrom402(JSON.stringify(offer)).raw);
+  const offer = JSON.stringify(offerRequest);
+  const paid = customer.signer.pay(JSON.parse(offer));
   step('customer-paid', { status: paid.status, reasons: paid.reasons, tx: paid.receipt?.settlement.tx });
   if (paid.status !== 'paid') throw new Error(`customer payment ${paid.status}: ${JSON.stringify(paid)}`);
 
@@ -124,7 +125,7 @@ export function runStellarLifecycle({ dir = fs.mkdtempSync(path.join(os.tmpdir()
   });
   const [draft] = support.drafts;
   agent.home.writeJson('contribution-policy.json', createContributionPolicy(agent.operator, {
-    agent: agent.identity.id, issued: new Date(Date.now() - day).toISOString(), expires: new Date(Date.now() + 30 * day).toISOString(),
+    agent: agent.identity.id, issued: time(Date.now() - day), expires: time(Date.now() + 30 * day),
     rules: [{ project: draft.project, network: draft.network, asset: draft.asset, payTo: draft.payTo, basisPoints: draft.suggestedBasisPoints, minAmount: '1', maxPerPeriod: xlm(5), periodSeconds: 2592000 }],
   }));
   const [contribution] = contribute({ signer: agent.signer, income: { receipt: paid.receipt, request: accepted.request } });

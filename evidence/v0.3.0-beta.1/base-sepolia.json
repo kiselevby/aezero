@@ -1,0 +1,359 @@
+{
+  "network": "eip155:84532",
+  "rpc": "https://sepolia.base.org",
+  "usdc": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+  "startedAt": "2027-01-01T02:46:45.654Z",
+  "parties": {
+    "customer": {
+      "identity": "aez:ed25519:kOut3thrUqsSp52FBbvQp7nwEAo0oxOuibZZMiZ7k1s",
+      "address": "0x3418AD9A1e1620b5d34c092A1c0B656C9fa727aC",
+      "start": {
+        "usdc": "13340000",
+        "eth": "4291372609766161"
+      },
+      "end": {
+        "usdc": "12340000",
+        "eth": "4291372609766161"
+      }
+    },
+    "agent": {
+      "identity": "aez:ed25519:HUIENlXRpf3CZ3RCl2-SYCJvxdIM24dSewOdqfndKQs",
+      "address": "0x99420a1909eD90c56AE90d97c8cF9C9950ad5944",
+      "start": {
+        "usdc": "4810000",
+        "eth": "83689503176495"
+      },
+      "end": {
+        "usdc": "5510000",
+        "eth": "82176260225293"
+      }
+    },
+    "provider": {
+      "identity": "aez:ed25519:L7mbhHvzcAq194kG2z2ppLINv2TsFZYVhS-jxDDUUi0",
+      "address": "0x0C4aDCaD9aEC54C6483c5700d591A6Cb7DbA89AB",
+      "start": {
+        "usdc": "1520000",
+        "eth": "0"
+      },
+      "end": {
+        "usdc": "1770000",
+        "eth": "0"
+      }
+    },
+    "project": {
+      "identity": "aez:ed25519:Y_ifP_6TlBYvnfDqixjgRi6Ok_sLcLOrRDdEq0PCF68",
+      "address": "0x5e04e8603DA58B4F55612Eb238373bf1317F99af",
+      "start": {
+        "usdc": "210000",
+        "eth": "0"
+      },
+      "end": {
+        "usdc": "260000",
+        "eth": "0"
+      }
+    }
+  },
+  "steps": [
+    {
+      "step": "customer-authorized",
+      "status": "authorized"
+    },
+    {
+      "step": "agent-settled",
+      "ok": true,
+      "tx": "0x9edea13e33e0d7cb1e2fddf111f2559a423bcc87509fefe158b3d8c410d99bc0",
+      "fee": {
+        "asset": "native",
+        "amount": "514447804162"
+      },
+      "response": {
+        "success": true,
+        "transaction": "0x9edea13e33e0d7cb1e2fddf111f2559a423bcc87509fefe158b3d8c410d99bc0",
+        "network": "eip155:84532",
+        "payer": "0x3418AD9A1e1620b5d34c092A1c0B656C9fa727aC",
+        "amount": "1000000"
+      }
+    },
+    {
+      "step": "delivered",
+      "sha256": "afdee98270ad7f5dd2f7dd9c330b7f4308ebb27457757539bcb1b5cf2e20910d"
+    },
+    {
+      "step": "agent-paid-provider",
+      "status": "paid",
+      "tx": "0x10fe2ccda768200257a36a7f93384d2960327aa1d953135673bee3f66c2d346d"
+    },
+    {
+      "step": "contributed",
+      "status": "contributed",
+      "amount": "50000",
+      "tx": "0x0b6732e44ae948a6b551ac1f8c80c8a6072be615bfb53fdd30bb6688bcfa8ab2"
+    }
+  ],
+  "checks": [
+    {
+      "check": "customer confirms its own bound payment and gets a receipt",
+      "pass": true,
+      "status": "paid"
+    },
+    {
+      "check": "agent records the income as bound to the customer identity",
+      "pass": true
+    },
+    {
+      "check": "observer: income settled to the agent, nonce binds the customer key",
+      "pass": true,
+      "block": 79248745,
+      "success": true,
+      "toMatches": true,
+      "amountMatches": true,
+      "nonceBindsPayer": true
+    },
+    {
+      "check": "a receipt under another identity after payment is rejected",
+      "pass": true,
+      "code": "REPLAY"
+    },
+    {
+      "check": "the same authorization cannot be settled twice",
+      "pass": true,
+      "code": "REPLAY"
+    },
+    {
+      "check": "paying the same request again is refused",
+      "pass": true,
+      "reasons": [
+        "DUPLICATE_PAYMENT"
+      ]
+    },
+    {
+      "check": "T26 (before the payer): an observer's receipt for the observed settlement is rejected",
+      "pass": true,
+      "code": "NOT_SETTLED"
+    },
+    {
+      "check": "provider verifies the payment and that it is bound to the agent",
+      "pass": true
+    },
+    {
+      "check": "observer: resource payment",
+      "pass": true
+    },
+    {
+      "check": "project verifies the contribution with a fresh adapter, bound to the agent",
+      "pass": true
+    },
+    {
+      "check": "payment over the policy limit is denied with no transaction",
+      "pass": true,
+      "reasons": [
+        "OVER_PAYMENT_LIMIT"
+      ]
+    },
+    {
+      "check": "a request with a broken payee signature is refused",
+      "pass": true
+    },
+    {
+      "check": "a real settlement cited for another request is rejected",
+      "pass": true
+    },
+    {
+      "check": "the adapter refuses Base mainnet",
+      "pass": true
+    },
+    {
+      "check": "no private key appears in the evidence",
+      "pass": true
+    }
+  ],
+  "fees": [
+    {
+      "party": "customer",
+      "kind": "payment",
+      "wei": "602062752821"
+    },
+    {
+      "party": "customer",
+      "kind": "payment",
+      "wei": "602062328937"
+    },
+    {
+      "party": "customer",
+      "kind": "payment",
+      "wei": "602062348669"
+    },
+    {
+      "party": "customer",
+      "kind": "payment",
+      "wei": "717069022013"
+    },
+    {
+      "party": "customer",
+      "kind": "payment",
+      "wei": "715593748147"
+    },
+    {
+      "party": "customer",
+      "kind": "payment",
+      "wei": "602051169719"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "617017055771"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "601945261914"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "602064178303"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "514415046485"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499342640941"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499342817741"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "514464440919"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "514462536241"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "514415942964"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499391942964"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "514413908399"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499342127667"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499342037384"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "653137050539"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "636925235635"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "622861307882"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "620912797656"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "629469069226"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "514401565387"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499433031255"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "514659249614"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499480224485"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499256948520"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "245379800997"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "245383004337"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "245313811014"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "514330908207"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "245378987135"
+    },
+    {
+      "party": "agent",
+      "kind": "received",
+      "wei": "514447804162"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499328017957"
+    },
+    {
+      "party": "agent",
+      "kind": "payment",
+      "wei": "499467129083"
+    }
+  ],
+  "finishedAt": "2027-01-01T02:47:23.360Z",
+  "ok": true
+}

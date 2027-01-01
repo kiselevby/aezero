@@ -277,10 +277,10 @@ The medium findings of the same audit are fixed as well, with tests in the same 
 | 7 | A mined revert was treated as unknown, so the signer lock was held for minutes | The attempt ends at once; the entry stays open for `reconcile()` |
 | 8 | Stellar: a 429 or 503 from the node after an ambiguous submission was reported as "certainly not settled", so the same terms could be paid again | Only a definite answer decides; anything unreadable leaves the outcome unknown |
 | 9 | A front-runner could make a settlement permanently unconfirmable by batching a transfer with the same nonce, or by a receipt larger than 1 MiB | Transfers are identified by authorizer and nonce; responses up to 64 MiB are read |
-| 10 | A payer's block hint could start a scan of the whole chain under the signer lock, or hide the settlement | One query at the hint, then a bounded range before the expiry |
+| 10 | A payer's block hint could start a scan of the whole chain under the signer lock, or hide the settlement | One query at the hint, then a bounded search (see finding 13) |
 | 11 | Unsigned members inside `sig` changed a document's digest, so an approval could be used twice and the same terms paid twice | **Protocol rule:** `sig` has exactly three members (SPEC 1.3, `schemas.json`, a negative vector). All three implementations follow it |
 
-Checks: reference suite 157/157 (17 of these tests are for the medium findings and failed before the fixes), Python 61/61, Swift end-to-end 113/113 and its vector self-test, interoperability 18/18 (Python) and 15/15 (Swift), offline x402 interoperability 5/5, homes of 0.2.0-beta.0 and 0.3.0-beta.0 usable with this version (`evidence/v0.3/compat-0.3.0-beta.1.txt`). Not repeated: live runs on Base Sepolia and the Stellar testnet, and the isolation tests in a VM.
+Checks: reference suite 158/158 (17 of these tests are for the medium findings and failed before the fixes), Python 61/61, Swift end-to-end 113/113 and its vector self-test, interoperability 18/18 (Python) and 15/15 (Swift), offline x402 interoperability 5/5, homes of 0.2.0-beta.0 and 0.3.0-beta.0 usable with this version (`evidence/v0.3.0-beta.1/compat.txt`). Live runs: see below. Not repeated: the isolation tests in a VM.
 
 One more high-severity defect was found by the release tests, when `concurrent payments from separate processes never exceed the period budget` failed once on a heavily loaded machine: 4 payments of 600 passed a limit of 2000. It is in every earlier version of the reference implementation.
 
@@ -290,6 +290,27 @@ One more high-severity defect was found by the release tests, when `concurrent p
 
 Two tests in `ref/test/hardening.test.js` cover it; the one that reproduces the order of events failed before the fix. With the same artificial delays added to both versions, the old lock admitted two holders 7 times in 384 runs, the new one never in 355. Python and Swift use `flock` and are not affected.
 
+The live runs found a thirteenth defect, of medium severity. It is in 0.2.0-beta.0 and 0.3.0-beta.0 as well.
+
+| # | Finding | Fix |
+|---|---|---|
+| 13 | The Base adapter asked the node for logs of 2000 blocks at a time, and the public node now answers for 200 at most, so a settlement that was not confirmed at once could never be found: paid, but open for ever. Searching by time did not work either, because Base Sepolia now has a block every 0.2 s, not every 2 s | The block is found from the contract's state at earlier blocks, by halving, and only that block's logs are read. No block time is assumed. The node must serve state as old as the settlement; the default one does |
+
+**Live runs on 2027-01-01** (`evidence/v0.3.0-beta.1/`, test assets only):
+
+| Run | Result |
+|---|---|
+| Stellar testnet, full cycle | 11/11. The first live run of draft 0.3 there; its script still used interfaces removed in 0.3 |
+| Stellar testnet, faults: 504 after submission, node down after submission, applied and failed | 5/5 |
+| Base Sepolia, full cycle | 15/15 |
+| Base Sepolia, faults: settlement overtaken, authorization cancelled, copied authorization, useless block hints, two-hour validity, lost answer | 13/13; the gas of each reverted transaction is in the ledger to the wei |
+| Base Sepolia through the MCP server | 14/14 |
+| x402 with the official SDK 2.34.0, live | 3/3, this time also through the public facilitator |
+
+The faults are arranged between the adapter and the node (`ref/experiments/live-fixes.js`); the transactions are real. Not tested live: one transaction that uses the same nonce for several payers (finding 9), which needs a contract of its own.
+
 **Packaging defect found while preparing this release:** the 0.3.0-beta.0 capsule lacked `ref/signer`, so its command-line tool and MCP server did not start. The test meant to catch this ran nothing: a nested `node --test` inherits `NODE_TEST_CONTEXT`, skips every file and exits 0. The test now clears that variable and requires executed tests; it failed on the old contents and passes on the new ones.
+
+**Open, found in the live runs (low):** if the payer cancels an authorization on the network after the payee has recorded it, the payee's entry never closes. It costs no budget, but every `reconcile()` searches for it again (some 50 reads).
 
 **Still open from the same audit:** the low findings, among them ledger growth from unpaid offers, a lagging Stellar replica that can make an applied payment look expired, and text rules of SPEC 1.1 that some Node entry points do not apply.

@@ -2,14 +2,14 @@
 
 > **Test networks only. Not audited.** No independent security review and no adversarial test of the signer isolation have been done. Never use with real funds. Mainnet is disabled.
 
-**Security release. Update from 0.3.0-beta.0.** An internal adversarial audit of 0.3.0-beta.0 found four high-severity and seven medium-severity defects, and the release tests found one more of high severity (12). This release fixes all twelve. **Finding 12 affects every earlier version of the Node.js implementation, 0.1.1 included.** There are no new features.
+**Security release. Update from 0.3.0-beta.0.** An internal adversarial audit of 0.3.0-beta.0 found four high-severity and seven medium-severity defects, the release tests found one more of high severity (12), and the live runs one of medium severity (13). This release fixes all thirteen. **Finding 12 affects every earlier version of the Node.js implementation, 0.1.1 included.** There are no new features.
 
 ## Who is affected
 
 | You run | Affected by |
 |---|---|
-| Node.js agent that pays | Findings 1, 5, 7, 8, 11, 12 |
-| Node.js payee that settles x402 payments itself | Findings 3, 4, 5, 6, 9, 10, 12 |
+| Node.js agent that pays | Findings 1, 5, 7, 8, 11, 12, 13 |
+| Node.js payee that settles x402 payments itself | Findings 3, 4, 5, 6, 9, 10, 12, 13 |
 | Operator who approves payments with the command-line tools | Finding 2 |
 | Python or Swift implementation | Finding 11 only |
 
@@ -32,6 +32,7 @@ Medium:
 9. A third party could make a settlement impossible to confirm.
 10. A payer's block hint could start a scan of the whole chain, or hide the settlement.
 11. Unsigned members inside `sig` changed a document's digest, so an approval could be used twice.
+13. Base Sepolia: a settlement that was not confirmed at once could not be found later, because the public node now limits log queries and the network's block time changed. Payments left open by this are resolved by `reconcile` after the update.
 
 Details and tests: `VALIDATION.md`, section "Fixes in 0.3.0-beta.1".
 
@@ -53,13 +54,15 @@ Received payment authorizations may be valid for at most 3600 seconds (`VALIDITY
 
 | Check | Result |
 |---|---|
-| Node.js reference | 157/157 tests |
+| Node.js reference | 158/158 tests |
 | Python | 61 tests; interop with Node.js 18/18 |
 | Swift | 187 self-test, 113 end-to-end checks; interop 15/15 |
 | Negative vectors | 28/28 rejected by all three implementations |
 | x402 with the official SDK 2.34.0, offline | 5/5 |
 | Homes of 0.2.0-beta.0 and 0.3.0-beta.0 | 7/7 checks each |
-| **Base Sepolia and Stellar testnet, live** | **Not repeated for this release.** Fee accounting and settlement lookup changed and were checked only against a simulated network |
+| Base Sepolia, live | 15/15; through MCP 14/14; faults 13/13 |
+| Stellar testnet, live | 11/11; faults 5/5 |
+| x402 with the official SDK, live | 3/3, including the public facilitator |
 | **Isolation in a Linux VM, installers** | **Not repeated for this release** |
 
 These are the developer's own tests.
@@ -72,6 +75,8 @@ These are the developer's own tests.
 - A payer that repeatedly makes the payee's transaction fail costs it real fees, up to the payee's period limit.
 - The low-severity findings of the audit are open. Among them: a lagging Stellar node can make an applied payment look expired and payable again.
 - An administrator of the host, or anyone controlling the operator's account, defeats every local mechanism.
+- The Base adapter needs a node that serves the contract's state at the block of the settlement. The default node does.
+- If a payer cancels an authorization on the network, the payee's entry stays open. It costs no budget.
 - A single RPC endpoint is trusted for payment outcomes.
 
 Everything else about 0.3: `RELEASE_NOTES_0.3.md`.

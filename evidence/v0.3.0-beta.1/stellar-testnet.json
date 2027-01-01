@@ -1,0 +1,123 @@
+{
+  "network": "stellar:testnet",
+  "horizon": "https://horizon-testnet.stellar.org",
+  "startedAt": "2027-01-01T02:42:32.908Z",
+  "steps": [
+    {
+      "step": "initialized",
+      "agent": {
+        "identity": "aez:ed25519:IsRP7tFtd27auqx5UmE6COz3-a8iDIn5T6DSCBU0wW0",
+        "address": "GBSRX65ABJRNBL3MNXXHUL3WM7ULP2DI6BC37KK2JRS4RGRQAN32MMIY",
+        "spendable": "0"
+      },
+      "customer": "GB7KWD5ORAPN625GRE5ZIQTU6XXZVKEJ7ZGNPW5ZNRBDV3KOUANQIEWS",
+      "provider": "GBVV3E4YWIUIJITKWXAJAFCZ6PRGS6LPJCMODO7FQZAT57UIGLPIY45J",
+      "project": "GATDAX5UHFAFJGO2ZBAQS5KW57BOJN2NNIV7LPUWFFHSHZHWHLS63CAK"
+    },
+    {
+      "step": "faucet",
+      "party": "customer",
+      "ok": true,
+      "tx": "7aef4ab526bef1dfd3414d65d50944142d93b46d82d74a0003a86f3468173d8a"
+    },
+    {
+      "step": "faucet",
+      "party": "provider",
+      "ok": true,
+      "tx": "1e65723b152dfb1ce976317ede6bfc103f6082a6d7a2ed1a4723d14d083c9c30"
+    },
+    {
+      "step": "faucet",
+      "party": "project",
+      "ok": true,
+      "tx": "2c5192910461bc1781f4b948c96970e04622fc0e6fa89cc5d48480c1418ea8c4"
+    },
+    {
+      "step": "customer-paid",
+      "status": "paid",
+      "tx": "b9fd5c15f4212790a1891c63b7a2342d829ebe59847276093f70b575288a1285"
+    },
+    {
+      "step": "earned",
+      "delivered": true,
+      "agentSpendable": "190000000",
+      "tx": "b9fd5c15f4212790a1891c63b7a2342d829ebe59847276093f70b575288a1285",
+      "url": "https://horizon-testnet.stellar.org/transactions/b9fd5c15f4212790a1891c63b7a2342d829ebe59847276093f70b575288a1285"
+    },
+    {
+      "step": "agent-paid-provider",
+      "status": "paid",
+      "tx": "51f2610a2b3d353af221f5dfe0bd4012656cfe98b6fbc35307ed8f9eb8a23520"
+    },
+    {
+      "step": "contributed",
+      "status": "contributed",
+      "amount": "10000000",
+      "tx": "5de26d65cb26d2b3ab36e878177bfd35acb88f4dfaa7f5dadee6103091a23842"
+    }
+  ],
+  "checks": [
+    {
+      "check": "agent verifies income against the network",
+      "pass": true
+    },
+    {
+      "check": "observer confirms income from raw network data",
+      "pass": true,
+      "ledger": 6549548,
+      "closedAt": "2027-01-01T02:43:23Z",
+      "successful": true,
+      "memoMatches": true,
+      "toMatches": true,
+      "amountMatches": true
+    },
+    {
+      "check": "replayed receipt is rejected",
+      "pass": true
+    },
+    {
+      "check": "paying the same request twice is refused before any transfer",
+      "pass": true,
+      "reasons": [
+        "DUPLICATE_PAYMENT"
+      ]
+    },
+    {
+      "check": "provider verifies payment against the network",
+      "pass": true
+    },
+    {
+      "check": "observer confirms resource payment",
+      "pass": true
+    },
+    {
+      "check": "project verifies the contribution with a fresh adapter",
+      "pass": true
+    },
+    {
+      "check": "payment over the policy limit is denied with no transfer",
+      "pass": true,
+      "reasons": [
+        "OVER_PAYMENT_LIMIT"
+      ]
+    },
+    {
+      "check": "request with a broken payee signature is refused",
+      "pass": true,
+      "reasons": [
+        "INVALID_REQUEST_SIGNATURE"
+      ]
+    },
+    {
+      "check": "a real settlement bound to another request is rejected",
+      "pass": true
+    },
+    {
+      "check": "no private key appears in the evidence",
+      "pass": true
+    }
+  ],
+  "finishedAt": "2027-01-01T02:44:08.653Z",
+  "agentFinalSpendable": "129999800",
+  "ok": true
+}

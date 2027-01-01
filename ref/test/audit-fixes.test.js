@@ -396,6 +396,24 @@ s.listen(0, '127.0.0.1', () => process.stdout.write(String(s.address().port)));`
   });
 });
 
+test('a settlement is found long after the fact on a node that serves logs for 200 blocks at a time', () => {
+  const w = world({ advancePerRead: 0 });
+  w.chain.state.block = 30_000_000n;
+  const offer = payAsPayee(w);
+  const auth = offer.payment.authorization;
+  const r = w.seller.payee.acceptAuthorization(offer);
+  assert.ok(r.ok, r.code);
+  // Base Sepolia produced a block every 2 s in December 2026 and every 0.2 s in January 2027.
+  for (const [blocks, seconds, blockHint] of [[10n, 2, undefined], [18_000n, 3600, '1'], [7_000_000n, 1_400_000, undefined], [500_000n, 1_000_000, '999999999999']]) {
+    w.chain.state.block += blocks;
+    w.chain.state.time += seconds;
+    const before = w.chain.state.calls.length;
+    const found = w.adapter.lookup({ network: BASE_SEPOLIA, reference: auth.nonce, from: auth.from, pending: { authorization: { authorization: auth, blockHint } } });
+    assert.equal(found?.tx, r.tx, `${blocks} blocks later`);
+    assert.ok(w.chain.state.calls.length - before < 70, `${w.chain.state.calls.length - before} calls`);
+  }
+});
+
 test('a block hint neither triggers a scan of the whole chain nor hides a settlement', () => {
   for (const hint of ['0', 'after', undefined]) {
     const w = world();

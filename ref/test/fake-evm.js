@@ -35,7 +35,7 @@ const num = (b) => (b.length ? BigInt(evm.hex(b)) : 0n);
 
 export function createFakeChain({ start = 1_800_000_000, advancePerRead = 5 } = {}) {
   const state = {
-    time: start, block: 1000n, usdc: new Map(), eth: new Map(), used: new Set(), nonces: new Map(),
+    time: start, block: 1000n, usdc: new Map(), eth: new Map(), used: new Map(), nonces: new Map(),
     receipts: new Map(), blocks: [], mempool: [], dropSends: false, holdSends: false, offline: false, onReceiptQuery: null, beforeExecute: null, sent: [], calls: [],
   };
   const domain = { ...cfg.domain, chainId: cfg.chainId, verifyingContract: cfg.usdc };
@@ -100,7 +100,7 @@ export function createFakeChain({ start = 1_800_000_000, advancePerRead = 5 } = 
     };
     const logMeta = { blockNumber: q(state.block), blockHash, transactionIndex: '0x0', removed: false };
     if (typeof r !== 'string') {
-      state.used.add(r.id);
+      state.used.set(r.id, state.block);
       state.usdc.set(r.auth.from, state.usdc.get(r.auth.from) - BigInt(r.auth.value));
       state.usdc.set(r.auth.to, (state.usdc.get(r.auth.to) ?? 0n) + BigInt(r.auth.value));
       receipt.status = '0x1';
@@ -115,7 +115,7 @@ export function createFakeChain({ start = 1_800_000_000, advancePerRead = 5 } = 
 
   const handlers = {
     eth_chainId: () => q(cfg.chainId),
-    eth_call: ([{ to, data }]) => {
+    eth_call: ([{ to, data }, tag]) => {
       const d = evm.fromHex(data);
       if (evm.sameAddress(to, ORACLE)) return evm.hex(evm.word(1_000_000_000n));
       if (!evm.sameAddress(to, cfg.usdc)) return '0x';
@@ -126,7 +126,8 @@ export function createFakeChain({ start = 1_800_000_000, advancePerRead = 5 } = 
       if (d.subarray(0, 4).equals(evm.SELECTORS.balanceOf)) return evm.hex(evm.word(state.usdc.get(evm.checksumAddress(evm.hex(d.subarray(16, 36)))) ?? 0n));
       if (d.subarray(0, 4).equals(evm.SELECTORS.authorizationState)) {
         const id = `${evm.checksumAddress(evm.hex(d.subarray(16, 36)))}:${evm.hex(d.subarray(36, 68))}`;
-        return evm.hex(evm.word(state.used.has(id) ? 1 : 0));
+        const at = /^0x/.test(tag ?? '') ? BigInt(tag) : state.block;
+        return evm.hex(evm.word(state.used.has(id) && state.used.get(id) <= at ? 1 : 0));
       }
       if (d.subarray(0, 4).equals(evm.SELECTORS.transferWithAuthorization)) {
         const r = apply(data, state.time + 1); // simulation (eth_call) of transferWithAuthorization
@@ -177,6 +178,10 @@ export function createFakeChain({ start = 1_800_000_000, advancePerRead = 5 } = 
     state.calls.push(method);
     if (state.offline) return { status: 0, error: 'offline' };
     const h = handlers[method];
+    // As the public Base Sepolia node does (measured 2027-01-01).
+    if (method === 'eth_getLogs' && BigInt(params[0].toBlock) - BigInt(params[0].fromBlock) >= 200n) {
+      return { status: 413, body: { jsonrpc: '2.0', id, error: { code: -32614, message: 'eth_getLogs is limited to a 200 range' } } };
+    }
     if (!h) return { status: 200, body: { jsonrpc: '2.0', id, error: { code: -32601, message: 'method not found' } } };
     try {
       return { status: 200, body: { jsonrpc: '2.0', id, result: h(params) } };

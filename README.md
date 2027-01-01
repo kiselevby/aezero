@@ -4,7 +4,7 @@ A minimal open protocol for delegating financial authority to autonomous AI agen
 
 No servers. No accounts. No token. No custody. No owner.
 
-> **0.3.0-beta.1 (pre-release, draft 0.3): test networks only. Not audited: no independent security review and no adversarial test of the signer isolation have been done. Never use with real funds.** It fixes security defects of 0.3.0-beta.0, which should no longer be used. Earlier versions are 0.1.1 (stable) and 0.2.0-beta.0 (pre-release); their descriptions below are unchanged.
+> **0.3.0-beta.1 (pre-release, draft 0.3): test networks only. Not audited: no independent security review and no adversarial test of the signer isolation have been done. Never use with real funds.** It fixes security defects of 0.3.0-beta.0, which should no longer be used. The Node.js versions 0.1.1 and 0.2.0-beta.0 have a high-severity defect too: parallel payments can exceed the period limit ([release notes](release/NOTES_0.3.0-beta.1.md), finding 12). `npm install aezero` still installs 0.1.1, so ask for `aezero@beta`.
 
 | Primitive | What it defines |
 |---|---|
@@ -28,20 +28,20 @@ The signer holds the keys, the ledger and the mandate. In the reference implemen
 ## Quick start
 
 ```sh
-npx aezero mcp          # local MCP server (stdio)
-npx aezero --help       # CLI
+npx aezero@beta mcp     # local MCP server (stdio)
+npx aezero@beta --help  # CLI
 pip install aezero      # Python implementation (CLI: aezero-py)
 ```
 
 MCP client configuration:
 
 ```json
-{"mcpServers": {"aezero": {"command": "npx", "args": ["-y", "aezero", "mcp"]}}}
+{"mcpServers": {"aezero": {"command": "npx", "args": ["-y", "aezero@beta", "mcp"]}}}
 ```
 
 Tools: `identity_init`, `identity_get`, `wallet_create`, `wallet_balance`, `authority_check`, `payment_prepare`, `payment_pay`, `payment_status`, `payment_request`, `payment_verify`, `support_discover`. Listed in the MCP Registry as `io.github.kiselevby/aezero`.
 
-**0.2.0-beta (pre-release, Base Sepolia only):** `npx aezero@beta mcp` with `AEZERO_BASE_SEPOLIA=1` adds USDC on Base Sepolia and the x402 tools `x402_offer`, `x402_settle`, `x402_pay`, `x402_complete`, plus `contribution_apply`. `npm install aezero` still installs the stable 0.1.1.
+**0.2.0-beta (pre-release, Base Sepolia only):** `npx aezero@beta mcp` with `AEZERO_BASE_SEPOLIA=1` adds USDC on Base Sepolia and the x402 tools `x402_offer`, `x402_settle`, `x402_pay`, `x402_complete`, plus `contribution_apply`. `npm install aezero` still installs 0.1.1, which has a known defect (see above).
 
 ## x402 interoperability (0.2.0-beta, tested scope)
 

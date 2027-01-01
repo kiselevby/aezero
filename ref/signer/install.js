@@ -10,17 +10,20 @@
  * and asks the operator to sign the default test-network mandate.
  *
  * Installing is the one step that trusts this copy of the package: check it first.
- * Running it again updates the code and keeps the state. Test networks only.
+ * Running it again updates the code and keeps the state, the mandate included: only
+ * `aezero-operator mandate` replaces a mandate. Test networks only.
  */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { generateKey, keyFromSeed } from '../src/index.js';
-import { PREFIX, ACCOUNT, STATE, OPERATOR_DIR, OPERATOR_KEY, SUDOERS, requireRoot, accountIds, runAsSigner, fail } from './host.js';
+import { PREFIX, ACCOUNT, STATE, OPERATOR_DIR, OPERATOR_KEY, SUDOERS, requireRoot, accountIds, runAsSigner, libraryDir, fail } from './host.js';
 import { signDefaultMandate } from './operator.js';
+import { describeKeptMandate } from './mandate.js';
 
 const PACKAGE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const LIBRARIES = ['@noble/curves', '@noble/hashes'];
 const run = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin' } });
 const say = (line) => process.stderr.write(`${line}\n`);
 
@@ -80,6 +83,7 @@ function seal(target) {
 }
 
 function installCode(nodeBinary) {
+  const libraries = LIBRARIES.map((name) => [name, libraryDir(PACKAGE, name)]);
   const parent = path.dirname(PREFIX);
   const ps = fs.statSync(parent);
   if (ps.uid !== 0 || (ps.mode & 0o022) !== 0) throw fail('UNSAFE_PREFIX', `${parent} must be owned by root and not writable by others`);
@@ -90,7 +94,7 @@ function installCode(nodeBinary) {
   for (const part of ['src', 'signer', 'net', 'ext', 'package.json', 'LICENSE']) {
     fs.cpSync(path.join(PACKAGE, part), path.join(staging, part), { recursive: true, dereference: true });
   }
-  fs.cpSync(path.join(PACKAGE, 'node_modules', '@noble'), path.join(staging, 'node_modules', '@noble'), { recursive: true, dereference: true });
+  for (const [name, dir] of libraries) fs.cpSync(dir, path.join(staging, 'node_modules', name), { recursive: true, dereference: true });
   seal(staging);
   const app = path.join(PREFIX, 'app');
   const old = path.join(PREFIX, `app.old.${process.pid}`);
@@ -187,10 +191,20 @@ function main() {
   say(`Signer account: ${ACCOUNT} (uid ${ids.uid}). Code: ${PREFIX}. State: ${config.state}.`);
   say(`Agent identity: ${identity.id}`);
   for (const w of identity.wallets) say(`Wallet on ${w.network}: ${w.address}`);
-  const policy = signDefaultMandate({ yes: o.yes });
-  say(policy ? `Mandate installed, valid until ${policy.expires}.` : 'No mandate signed: the agent can receive but not spend. Later: sudo aezero-operator mandate');
+  // A mandate is the operator's decision: an update never replaces it, whatever the options.
+  const kept = fs.existsSync(path.join(STATE, 'policy.json'));
+  let active;
+  if (kept) {
+    const { policy } = runAsSigner({ op: 'status' }).authority;
+    active = Boolean(policy);
+    say(describeKeptMandate(policy, networks));
+  } else {
+    const policy = signDefaultMandate({ yes: o.yes });
+    active = Boolean(policy);
+    say(policy ? `Mandate installed, valid until ${policy.expires}.` : 'No mandate signed: the agent can receive but not spend. Later: sudo aezero-operator mandate');
+  }
   say(`The agent (${o.agentUser}) now reaches the signer through sudo; it cannot read its keys or state.`);
-  process.stdout.write(`${JSON.stringify({ installed: true, account: ACCOUNT, prefix: PREFIX, identity: identity.id, wallets: identity.wallets, mandate: Boolean(policy) }, null, 2)}\n`);
+  process.stdout.write(`${JSON.stringify({ installed: true, account: ACCOUNT, prefix: PREFIX, identity: identity.id, wallets: identity.wallets, mandate: active, mandateKept: kept }, null, 2)}\n`);
 }
 
 try {

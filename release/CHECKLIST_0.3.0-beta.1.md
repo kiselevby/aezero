@@ -38,4 +38,4 @@ The commits describe the defects of 0.3.0-beta.0. Do steps 1–4 in one sitting,
 | Zenodo | version DOI 10.5281/zenodo.25866185; concept DOI 10.5281/zenodo.25258570 | listed by the Zenodo API |
 | Earlier versions | npm 0.1.1, 0.2.0-beta.0 and 0.3.0-beta.0 deprecated; PyPI 0.3.0b0 yanked; warning added to the GitHub release of 0.3.0-beta.0. Nothing was deleted | read back from the registries |
 
-A6 was done after publication, with the package from the npm registry. Found, not fixed in this version: the installer fails from a project-local `npm install` (it expects `@noble` inside the package directory), and running it again with `--yes` replaces the operator's mandate with the default one.
+A6 was done after publication, with the package from the npm registry. Found, not fixed in this version: the installer fails from a project-local `npm install` (it expects `@noble` inside the package directory), and running it again with `--yes` replaces the operator's mandate with the default one. Both are fixed in the repository after this release (`evidence/installer-fix/`); no published version contains the fixes.

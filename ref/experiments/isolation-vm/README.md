@@ -71,6 +71,16 @@ New checks (`upgrade.sh`):
 | U2 the installer from a project-local `npm install` | **Fails** (`ENOENT`): it expects `@noble` inside the package directory, and npm places it beside the package. The signer in use keeps working. A global installation has the expected layout |
 | U3 uninstall | Code and sudo rule removed, state kept |
 
+## After the installer fixes (2027-01-01, not released; raw data in `evidence/installer-fix/`)
+
+A new VM, with the package packed from the repository. It still carries the version number 0.3.0-beta.1, but contains the fixes for U1 and U2. The access audit and R1–R6 gave the same results as above.
+
+| Test | Result |
+|---|---|
+| U1, with the operator's own mandate (8000 per day) and `--yes` | No state file changed, the mandate included. 6 payments before, then 2 paid and 4 refused: the operator's limit still holds |
+| U2 | The installer succeeds from a project-local `npm install`, and the mandate is kept |
+| U3 | As above |
+
 ## What this test does not show
 
 - It checks the access-control preconditions and the mandate logic through the normal interface. It does not try to defeat the isolation. That is for an independent security review (`spec/SECURITY_REVIEW.md`), a 1.0 criterion.

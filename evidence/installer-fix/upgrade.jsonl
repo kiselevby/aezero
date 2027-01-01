@@ -1,0 +1,3 @@
+{"test":"U1-repeated-installation","from":"0.3.0-beta.0","to":"0.3.0-beta.1","exit":0,"changedFiles":"","installedCodeIsNew":true,"paidBefore":" 6 paid;","after":" 4 denied:OVER_PERIOD_LIMIT; 2 paid;","isolation":"verified","chain":{"count":8,"total":"8000"}}
+{"test":"U2-npm-local-layout","exit":0,"mandateKept":true,"message":"The agent (agent) now reaches the signer through sudo; it cannot read its keys or state.","signerWorks":"verified"}
+{"test":"U3-uninstall","exit":0,"codeLeft":false,"sudoRuleLeft":false,"stateKept":true}

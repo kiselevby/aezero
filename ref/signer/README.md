@@ -52,6 +52,8 @@ Containers, VMs, a second machine and hardware signers are not required. Any of 
 2. Confirm it (`y`). Main networks are never in the default mandate.
 3. Fund the printed wallet address from a test-network faucet.
 
+Running the installer again updates the code and keeps keys, ledger and mandate; only `aezero-operator mandate` replaces a mandate. (0.3.0-beta.1 and earlier offer the default mandate again, and sign it with `--yes`.)
+
 Then the operator uses `sudo /usr/local/aezero-signer/bin/aezero-operator status | mandate [days] | approve <file>`. Remove everything with `sudo node signer/uninstall.js` (`--delete-state` also removes keys and ledger, after confirmation).
 
 ## Measured performance

@@ -57,3 +57,14 @@ export function describeMandate(fields) {
   }
   return lines.join('\n');
 }
+
+/**
+ * What the operator should know about the mandate an update left in place. `policy` is the
+ * valid mandate as `authority` reports it, or null; `networks` are the networks now enabled.
+ */
+export function describeKeptMandate(policy, networks) {
+  const replace = 'To sign the default mandate instead: sudo /usr/local/aezero-signer/bin/aezero-operator mandate';
+  if (!policy) return `The existing mandate was kept, but it is not valid now: the agent cannot spend. ${replace}`;
+  const missing = networks.filter((n) => !policy.networks.includes(n));
+  return `The existing mandate was kept, valid until ${policy.expires}.${missing.length ? ` It does not cover ${missing.join(', ')}.` : ''} ${replace}`;
+}

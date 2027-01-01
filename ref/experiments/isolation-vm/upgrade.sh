@@ -1,6 +1,7 @@
 #!/bin/sh
-# Root, inside the VM. Repeated installation: 0.3.0-beta.0 in use, then the 0.3.0-beta.1
-# installer with the same options. State must be kept and earlier spending must still count.
+# Root, inside the VM. Repeated installation: 0.3.0-beta.0 in use, then the installer of the
+# version under test (v03.tar) with the same options. State must be kept, the operator's own
+# mandate (8000 per day) included, and earlier spending must still count.
 set -u
 NODE=/usr/local/bin/node; H=/opt/harness; S=/var/lib/aezero-signer; O=/var/lib/aezero-operator; APP=/usr/local/aezero-signer
 PAYEE=aezsim1$(printf '%040d' 7)
@@ -17,6 +18,9 @@ $NODE /opt/aezero-v03b0/signer/install.js --agent-user agent --yes > /tmp/u0.jso
 code /opt/aezero-v03b0
 W=$($NODE -pe 'JSON.parse(require("fs").readFileSync("/tmp/u0.json")).wallets[0].address')
 echo "{\"op\":\"mint\",\"address\":\"$W\",\"amount\":\"50000\"}" | sudo -n -u chain /opt/chain/chain >/dev/null
+sleep 2; AGENT_ID=$($NODE -pe 'JSON.parse(require("fs").readFileSync("/tmp/u0.json")).identity')
+$NODE $H/mandates.mjs $O/operator.key "$AGENT_ID" strict > /home/agent/strict.json; chown agent:agent /home/agent/strict.json
+as_agent "$NODE aezero/src/cli.js mandate-install strict.json" >/dev/null
 before=$(for i in 1 2 3 4 5 6; do pay; done | count)
 sums > /tmp/s0; v0=$($NODE -p "require('$APP/app/package.json').version")
 $NODE /opt/aezero-v03/signer/install.js --agent-user agent --yes > /tmp/u1.json 2>/tmp/u1.err; rc=$?
@@ -30,8 +34,8 @@ chain=$(echo "{\"op\":\"outflow\",\"address\":\"$W\"}" | sudo -n -u chain /opt/c
 printf '{"test":"U1-repeated-installation","from":"%s","to":"%s","exit":%s,"changedFiles":"%s","installedCodeIsNew":%s,"paidBefore":"%s","after":"%s","isolation":"%s","chain":%s}\n' "$v0" "$v1" "$rc" "$changed" "$samecode" "$before" "$after" "$iso" "$chain"
 # U2: the installer run from a project-local npm layout (dependencies beside the package).
 rm -rf /opt/hoisted; mkdir /opt/hoisted; tar -xf /tmp/in/hoisted.tar -C /opt/hoisted; chown -R root:root /opt/hoisted
-$NODE /opt/hoisted/node_modules/aezero/signer/install.js --agent-user agent --yes >/dev/null 2>/tmp/u2.err; rc=$?
-printf '{"test":"U2-npm-local-layout","exit":%s,"message":"%s","signerStillWorks":"%s"}\n' "$rc" "$(tail -1 /tmp/u2.err | tr '"' "'" | cut -c1-200)" "$(as_agent "$NODE aezero/src/cli.js info" 2>&1 | $NODE -pe 'try{JSON.parse(require("fs").readFileSync(0)).isolation}catch{"no"}')"
+$NODE /opt/hoisted/node_modules/aezero/signer/install.js --agent-user agent --yes >/dev/null 2>/tmp/u2.err; rc=$?; sums > /tmp/s2
+printf '{"test":"U2-npm-local-layout","exit":%s,"mandateKept":%s,"message":"%s","signerWorks":"%s"}\n' "$rc" "$([ "$(grep policy /tmp/s1)" = "$(grep policy /tmp/s2)" ] && echo true || echo false)" "$(tail -1 /tmp/u2.err | tr '"' "'" | cut -c1-200)" "$(as_agent "$NODE aezero/src/cli.js info" 2>&1 | $NODE -pe 'try{JSON.parse(require("fs").readFileSync(0)).isolation}catch{"no"}')"
 # U3: uninstall.
 $NODE /opt/aezero-v03/signer/uninstall.js >/tmp/u3.log 2>&1 </dev/null; rc=$?
 printf '{"test":"U3-uninstall","exit":%s,"codeLeft":%s,"sudoRuleLeft":%s,"stateKept":%s}\n' "$rc" "$([ -e $APP ] && echo true || echo false)" "$(ls /etc/sudoers.d | grep -qi aezero && echo true || echo false)" "$([ -e $S ] && echo true || echo false)"

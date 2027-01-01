@@ -42,6 +42,18 @@ export function readConfig(prefix = PREFIX) {
   return JSON.parse(fs.readFileSync(path.join(prefix, 'config.json'), 'utf8'));
 }
 
+/**
+ * The directory of a library this package depends on. npm puts it inside the package (global
+ * installation) or beside it (project-local installation); this looks where Node looks.
+ */
+export function libraryDir(packageDir, name) {
+  for (let dir = path.resolve(packageDir); ; dir = path.dirname(dir)) {
+    const candidate = path.join(dir, 'node_modules', name);
+    if (fs.existsSync(path.join(candidate, 'package.json'))) return candidate;
+    if (dir === path.dirname(dir)) throw fail('MISSING_LIBRARY', `${name} not found; install the package with npm first`);
+  }
+}
+
 /** Runs one setup step (signer/setup.js) as the signer account. */
 export function runAsSigner(command, prefix = PREFIX) {
   const config = readConfig(prefix);

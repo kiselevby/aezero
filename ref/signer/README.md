@@ -21,7 +21,7 @@ The client (`client.js`) picks the isolated signer when it is installed. Both mo
 | I2 state | the same directory; the agent can neither write nor restore it; reinstalling needs root | as above; a missing ledger is `CORRUPTED_STATE` |
 | I3 code | code and a copy of Node under `/usr/local/aezero-signer`, owned by root, not writable by group or others, nor are its parent directories | every path and parent owned by root, no group/other write |
 | I4 single entry | one sudo rule: the agent's account may run `bin/aezero-signer` as `_aezero` with no arguments; the launcher clears the environment (`env -i`) and starts Node with prototype mutation disabled; requests arrive as JSON on stdin (1 MiB at most) | caller identity from sudo; the caller is not root and not `_aezero` |
-| I5 serialization | an exclusive lock on the state directory around every operation | — |
+| I5 serialization | an exclusive lock on the state directory around every operation. If every call gives `SIGNER_BUSY` and the state directory contains `signer.lock.recovery`, a process was killed while removing a dead process's lock: the operator deletes that file | — |
 | I6 time | the system clock of the signer process; no operation takes a time from the request | `CLOCK_ROLLBACK` against the latest ledger entry |
 | I7 operator | operator key in a root-only file (`/var/lib/aezero-operator`); operator commands need sudo (`bin/aezero-operator`) | — |
 

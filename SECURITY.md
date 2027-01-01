@@ -33,7 +33,7 @@ See `spec/THREAT_MODEL.md` (residual risks) and `VALIDATION.md` (sections 6–8)
 - A compromised host can read keys.
 - The reference signer runs in the same process as its caller. This holds for 0.1.x, 0.2.0-beta, and the local mode of 0.3 (`AEZERO_SIGNER=local`). The isolated signer of 0.3 runs under its own account; it is reported as `verified` only for an agent under a standard account, and an agent with administrator rights defeats it.
 - 0.3 isolated signer: `sudo` resolves the host's name on every call, so broken name resolution slows every payment (it still fails safe). See `VALIDATION.md`, "Draft 0.3", for the remaining risks.
-- Recovering a stale lock has a narrow race.
+- Before 0.3.0-beta.1, recovering a stale lock had a race that could let parallel payments exceed the period limit. This affects 0.1.x and 0.2.0-beta as well.
 - Testnet resets erase the history needed to check older receipts.
 - Base Sepolia adapter (0.2.0-beta): an RPC endpoint can lie about outcomes or withhold transactions; USDC has an issuer that can pause or blacklist; signed authorizations can be front-run (griefing, not theft). See T27–T34.
 - The Base adapter depends on two external libraries, `@noble/curves` and `@noble/hashes` 2.5.0, pinned exactly with lockfile integrity. The protocol core still has no dependencies.

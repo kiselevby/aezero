@@ -107,6 +107,54 @@ test('secret files readable by others are refused', () => {
   assert.deepEqual(env.signer.pay(env.payee.request({ network: SIM_NETWORK, amount: '10' })).reasons, ['INSECURE_STATE']);
 });
 
+test('a live lock is never removed, not even for a moment, by a waiter that saw its dead predecessor', () => {
+  // The waiter reads owner A. A releases and exits, B takes the lock, and only then does the
+  // waiter find A dead. Taking the lock file away at that point would let a third process in.
+  const dir = tmpDir();
+  const lock = path.join(dir, 'signer.lock');
+  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  const live = `${process.pid}:live`;
+  fs.writeFileSync(lock, `${gone}:dead`);
+  const read = () => { try { return fs.readFileSync(lock, 'utf8'); } catch { return null; } };
+  const { kill } = process;
+  const original = {};
+  const exposed = [];
+  let changedHands = false;
+  process.kill = (pid, signal) => {
+    if (pid === gone && !changedHands) { changedHands = true; original.rmSync(lock); fs.writeFileSync(lock, live); }
+    return kill.call(process, pid, signal);
+  };
+  for (const name of ['renameSync', 'rmSync', 'unlinkSync', 'linkSync', 'writeFileSync']) {
+    original[name] = fs[name];
+    fs[name] = (...args) => {
+      try { return original[name](...args); } finally { if (changedHands && read() !== live && name !== 'writeFileSync') exposed.push(name); }
+    };
+  }
+  try {
+    assert.throws(() => new Home(dir, { lockTimeoutMs: 100 }).withLock(() => 'entered'), { code: 'SIGNER_BUSY' });
+  } finally {
+    process.kill = kill;
+    Object.assign(fs, original);
+  }
+  assert.ok(changedHands);
+  assert.deepEqual(exposed, []);
+  assert.equal(read(), live);
+});
+
+test('a recovery that another process has in hand is not repeated; an abandoned one fails closed', () => {
+  const dir = tmpDir();
+  const lock = path.join(dir, 'signer.lock');
+  const gone = spawnSync(process.execPath, ['-e', '']).pid;
+  fs.writeFileSync(lock, `${gone}:dead`);
+  fs.writeFileSync(`${lock}.recovery`, '');
+  const home = new Home(dir, { lockTimeoutMs: 100 });
+  assert.throws(() => home.withLock(() => 'entered'), { code: 'SIGNER_BUSY' });
+  assert.equal(fs.readFileSync(lock, 'utf8'), `${gone}:dead`);
+  fs.rmSync(`${lock}.recovery`);
+  assert.equal(home.withLock(() => 'entered'), 'entered');
+  assert.deepEqual(fs.readdirSync(dir).filter((n) => n.startsWith('signer.lock')), []);
+});
+
 test('a stale lock from a dead process is recovered; a live lock times out', () => {
   const env = setup({ adapters: simAdapters(), networks: [SIM_NETWORK] });
   const dead = spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))']).stdout.toString();

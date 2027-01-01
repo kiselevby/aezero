@@ -2,14 +2,14 @@
 
 > **Test networks only. Not audited.** No independent security review and no adversarial test of the signer isolation have been done. Never use with real funds. Mainnet is disabled.
 
-**Security release. Update from 0.3.0-beta.0.** An internal adversarial audit of 0.3.0-beta.0 found four high-severity and seven medium-severity defects. This release fixes all eleven. There are no new features.
+**Security release. Update from 0.3.0-beta.0.** An internal adversarial audit of 0.3.0-beta.0 found four high-severity and seven medium-severity defects, and the release tests found one more of high severity (12). This release fixes all twelve. **Finding 12 affects every earlier version of the Node.js implementation, 0.1.1 included.** There are no new features.
 
 ## Who is affected
 
 | You run | Affected by |
 |---|---|
-| Node.js agent that pays | Findings 1, 5, 7, 8, 11 |
-| Node.js payee that settles x402 payments itself | Findings 3, 4, 5, 6, 9, 10 |
+| Node.js agent that pays | Findings 1, 5, 7, 8, 11, 12 |
+| Node.js payee that settles x402 payments itself | Findings 3, 4, 5, 6, 9, 10, 12 |
 | Operator who approves payments with the command-line tools | Finding 2 |
 | Python or Swift implementation | Finding 11 only |
 
@@ -21,6 +21,7 @@ High:
 2. The operator's approval tool printed text chosen by the agent, which could show a different amount and payee.
 3. An authorization copied from the chain could be presented without a receipt and be served instead of its real payer.
 4. One authorization could be credited to several requests.
+12. Two processes could hold the signer's lock at the same time, so parallel payments could exceed the period limit. An agent chooses how many requests it sends in parallel, so it could try this on purpose.
 
 Medium:
 
@@ -52,7 +53,7 @@ Received payment authorizations may be valid for at most 3600 seconds (`VALIDITY
 
 | Check | Result |
 |---|---|
-| Node.js reference | 155/155 tests |
+| Node.js reference | 157/157 tests |
 | Python | 61 tests; interop with Node.js 18/18 |
 | Swift | 187 self-test, 113 end-to-end checks; interop 15/15 |
 | Negative vectors | 28/28 rejected by all three implementations |
@@ -65,6 +66,7 @@ These are the developer's own tests.
 
 ## Remaining risks
 
+- A process killed in the instant it removes a dead process's lock leaves `signer.lock.recovery`. The signer then refuses every payment (`SIGNER_BUSY`) until the operator deletes that file.
 - No independent audit. The internal audit did not cover the isolated signer (`ref/signer`) as an area.
 - A payee that accepts payments without a receipt can still be given an authorization copied from a pending transaction. `allowUnbound: false` prevents it.
 - A payer that repeatedly makes the payee's transaction fail costs it real fees, up to the payee's period limit.

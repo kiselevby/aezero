@@ -28,7 +28,7 @@ Release readiness needs every class below. **Simulated results alone are not suf
 
 Automated, no network. 84 tests in the reference implementation.
 
-- **Concurrency.** Eight processes pay from one home at once; exactly the number the budget allows settle. The first lock implementation let 4 payments through where 3 were allowed: the lock file existed briefly without an owner, and a waiting process deleted it as stale. Now the lock file appears atomically with its owner already written (write, then hard link), and a process removes only a lock carrying its own token.
+- **Concurrency.** Eight processes pay from one home at once; exactly the number the budget allows settle. The first lock implementation let 4 payments through where 3 were allowed: the lock file existed briefly without an owner, and a waiting process deleted it as stale. Now the lock file appears atomically with its owner already written (write, then hard link), and a process removes only a lock carrying its own token. (Recovery of stale locks still had a race; see finding 12 in "Fixes in 0.3.0-beta.1".)
 - **Crashes and stale locks.** A process that dies while holding the lock is recovered from. A lock whose PID now belongs to an unrelated live process fails closed (`SIGNER_BUSY`). Filesystems without hard links are refused (`LOCK_UNSUPPORTED`).
 - **Interrupted transfers.** `pending` is written before every transfer. It blocks re-payment and counts against the budget. Reconciliation completes or aborts it, looking only at transfers sent from the agent's own address. Another party's transfer bound to the same request is never taken as the agent's own.
 - **Corrupted state.** A torn, malformed, or deleted ledger, or a tampered identity, refuses every payment. A deleted ledger does not reset limits.
@@ -280,7 +280,15 @@ The medium findings of the same audit are fixed as well, with tests in the same 
 | 10 | A payer's block hint could start a scan of the whole chain under the signer lock, or hide the settlement | One query at the hint, then a bounded range before the expiry |
 | 11 | Unsigned members inside `sig` changed a document's digest, so an approval could be used twice and the same terms paid twice | **Protocol rule:** `sig` has exactly three members (SPEC 1.3, `schemas.json`, a negative vector). All three implementations follow it |
 
-Checks: reference suite 155/155 (17 of these tests are for the medium findings and failed before the fixes), Python 61/61, Swift end-to-end 113/113 and its vector self-test, interoperability 18/18 (Python) and 15/15 (Swift), offline x402 interoperability 5/5, homes of 0.2.0-beta.0 and 0.3.0-beta.0 usable with this version (`evidence/v0.3/compat-0.3.0-beta.1.txt`). Not repeated: live runs on Base Sepolia and the Stellar testnet, and the isolation tests in a VM.
+Checks: reference suite 157/157 (17 of these tests are for the medium findings and failed before the fixes), Python 61/61, Swift end-to-end 113/113 and its vector self-test, interoperability 18/18 (Python) and 15/15 (Swift), offline x402 interoperability 5/5, homes of 0.2.0-beta.0 and 0.3.0-beta.0 usable with this version (`evidence/v0.3/compat-0.3.0-beta.1.txt`). Not repeated: live runs on Base Sepolia and the Stellar testnet, and the isolation tests in a VM.
+
+One more high-severity defect was found by the release tests, when `concurrent payments from separate processes never exceed the period budget` failed once on a heavily loaded machine: 4 payments of 600 passed a limit of 2000. It is in every earlier version of the reference implementation.
+
+| # | Finding | Fix |
+|---|---|---|
+| 12 | A waiter reads lock owner A; A releases the lock and exits; B takes it; the waiter then finds A dead and moves the lock file aside, which is now B's. Before it is put back, C can take the lock, and B and C both evaluate the same budget | A stale lock is removed only under a second exclusive file, after reading the owner again. A live lock is never touched. If a process dies while holding that second file, the signer fails closed |
+
+Two tests in `ref/test/hardening.test.js` cover it; the one that reproduces the order of events failed before the fix. With the same artificial delays added to both versions, the old lock admitted two holders 7 times in 384 runs, the new one never in 355. Python and Swift use `flock` and are not affected.
 
 **Packaging defect found while preparing this release:** the 0.3.0-beta.0 capsule lacked `ref/signer`, so its command-line tool and MCP server did not start. The test meant to catch this ran nothing: a nested `node --test` inherits `NODE_TEST_CONTEXT`, skips every file and exits 0. The test now clears that variable and requires executed tests; it failed on the old contents and passes on the new ones.
 

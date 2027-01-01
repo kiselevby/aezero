@@ -24,6 +24,28 @@ function ownerIsDead(owner) {
   try { process.kill(pid, 0); return false; } catch (err) { return err.code === 'ESRCH'; }
 }
 
+/**
+ * Removes the lock of a dead owner. Between reading the owner and finding it dead, the lock may
+ * have been released and taken by a live process, so the file is read again, and only one process
+ * may do this at a time. Under that guard the file cannot change: its owner is dead, and everyone
+ * else needs the guard. A live lock is never touched. Returns false if another process has the
+ * guard. A process killed while holding it leaves `signer.lock.recovery`; the signer then refuses
+ * (SIGNER_BUSY) until the operator removes that file.
+ */
+function removeStaleLock(file, owner) {
+  const guard = `${file}.recovery`;
+  try { fs.closeSync(fs.openSync(guard, 'wx', 0o600)); } catch (err) {
+    if (err.code === 'EEXIST') return false;
+    throw err;
+  }
+  try {
+    if (readOwner(file) === owner) fs.rmSync(file, { force: true });
+  } finally {
+    fs.rmSync(guard, { force: true });
+  }
+  return true;
+}
+
 export function resolveHome(dir) {
   return dir ?? process.env.AEZERO_HOME ?? path.join(os.homedir(), '.aezero');
 }
@@ -134,14 +156,7 @@ export class Home {
           continue;
         }
         if (ownerIsDead(owner)) {
-          // Move the stale lock aside atomically; if it changed hands meanwhile, put it back.
-          const grave = `${file}.stale.${token}`;
-          try { fs.renameSync(file, grave); } catch { continue; }
-          if (readOwner(grave) !== owner) {
-            try { fs.linkSync(grave, file); } catch { /* a new owner exists; it keeps the lock */ }
-          }
-          fs.rmSync(grave, { force: true });
-          continue;
+          if (removeStaleLock(file, owner)) continue;
         }
         if (Date.now() > deadline) throw new ProtocolError('SIGNER_BUSY');
         sleep(5);
